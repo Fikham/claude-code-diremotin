@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { spawn, execFile } = require('child_process');
 
 const PORT = process.env.PORT || 3005;
@@ -103,6 +104,7 @@ function usageOf(u) {
 }
 function sessionTotals(s) {
   const t = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0 };
+  if (s.compactedTotals) for (const k of Object.keys(t)) t[k] += s.compactedTotals[k] || 0;
   for (const m of s.messages || []) if (m.usage) for (const k of Object.keys(t)) t[k] += m.usage[k] || 0;
   return t;
 }
@@ -117,6 +119,166 @@ function runCmd(cmd, args, cwd, timeout = 15000) {
     execFile(cmd, args, { cwd, timeout, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
       (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') }));
   });
+}
+
+// ---------- ZIP (stdlib zlib): ekspor/impor workspace ----------
+const CRC_TABLE = (() => {
+  const t = new Int32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zipCreate(entries) { // entries: [{name, data:Buffer}]
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const nameBuf = Buffer.from(e.name, 'utf8');
+    const crc = crc32(e.data);
+    const comp = zlib.deflateRawSync(e.data, { level: 6 });
+    const useDeflate = comp.length < e.data.length;
+    const stored = useDeflate ? comp : e.data;
+    const method = useDeflate ? 8 : 0;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(stored.length, 18);
+    local.writeUInt32LE(e.data.length, 22); local.writeUInt16LE(nameBuf.length, 26);
+    chunks.push(local, nameBuf, stored);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6);
+    cen.writeUInt16LE(0x0800, 8); cen.writeUInt16LE(method, 10);
+    cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(stored.length, 20);
+    cen.writeUInt32LE(e.data.length, 24); cen.writeUInt16LE(nameBuf.length, 28);
+    cen.writeUInt32LE(offset, 42);
+    central.push(cen, nameBuf);
+    offset += local.length + nameBuf.length + stored.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralBuf.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, centralBuf, end]);
+}
+const ZIP_MAX_ENTRIES = 2000, ZIP_MAX_TOTAL = 100 * 1024 * 1024, ZIP_MAX_FILE = 50 * 1024 * 1024;
+function zipParse(buf) { // -> [{name, data}] ; throw Error pesan aman
+  if (buf.length < 22) throw new Error('File ZIP tidak valid.');
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--)
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('File ZIP tidak valid (EOCD tidak ditemukan).');
+  const count = buf.readUInt16LE(eocd + 10);
+  if (count > ZIP_MAX_ENTRIES) throw new Error(`ZIP berisi ${count} entri, batas ${ZIP_MAX_ENTRIES}.`);
+  let p = buf.readUInt32LE(eocd + 16);
+  const out = []; let total = 0;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw new Error('Struktur ZIP rusak.');
+    const method = buf.readUInt16LE(p + 10);
+    const compSize = buf.readUInt32LE(p + 20), rawSize = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
+    const localOff = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    p += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith('/')) continue;
+    if (rawSize > ZIP_MAX_FILE) throw new Error(`File ${name} terlalu besar di ZIP.`);
+    total += rawSize;
+    if (total > ZIP_MAX_TOTAL) throw new Error('Total isi ZIP melebihi batas 100 MB.');
+    if (localOff + 30 > buf.length || buf.readUInt32LE(localOff) !== 0x04034b50) throw new Error('Struktur ZIP rusak.');
+    const lNameLen = buf.readUInt16LE(localOff + 26), lExtraLen = buf.readUInt16LE(localOff + 28);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const comp = buf.subarray(dataStart, dataStart + compSize);
+    let data;
+    if (method === 0) data = Buffer.from(comp);
+    else if (method === 8) { try { data = zlib.inflateRawSync(comp, { maxOutputLength: ZIP_MAX_FILE + 1 }); } catch { throw new Error(`Gagal membuka ${name} di ZIP.`); } }
+    else throw new Error(`Metode kompresi ZIP tidak didukung (${method}).`);
+    if (data.length !== rawSize) throw new Error(`Ukuran ${name} di ZIP tidak cocok.`);
+    out.push({ name, data });
+  }
+  return out;
+}
+function collectWorkspace(root) {
+  const entries = []; let total = 0;
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      const r = rel ? rel + '/' + e.name : e.name;
+      const fp = path.join(dir, e.name);
+      if (e.isDirectory()) walk(fp, r);
+      else if (e.isFile()) {
+        const st = fs.statSync(fp);
+        if (st.size > ZIP_MAX_FILE) continue;
+        total += st.size;
+        if (total > ZIP_MAX_TOTAL || entries.length >= ZIP_MAX_ENTRIES) return;
+        entries.push({ name: r, data: fs.readFileSync(fp) });
+      }
+    }
+  };
+  walk(root, '');
+  return entries;
+}
+
+// ---------- Plugin / Skills / MCP (HOME Claude Code di data/home) ----------
+const CLAUDE_HOME = process.env.HOME || path.join(DATA, 'home');
+const SKILLS_DIR = path.join(CLAUDE_HOME, '.claude', 'skills');
+const CLAUDE_JSON = path.join(CLAUDE_HOME, '.claude.json');
+function readJsonFile(fp, fallback) {
+  try { return JSON.parse(fs.readFileSync(fp, 'utf8')); } catch { return fallback; }
+}
+function listSkills() {
+  const out = [];
+  try {
+    for (const e of fs.readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const md = path.join(SKILLS_DIR, e.name, 'SKILL.md');
+      let desc = '';
+      if (fs.existsSync(md)) {
+        const head = fs.readFileSync(md, 'utf8').slice(0, 2000);
+        const m = /^description:\s*(.+)$/m.exec(head);
+        desc = m ? m[1].trim().slice(0, 200) : head.split('\n').find((l) => l.trim() && !l.startsWith('#') && l.trim() !== '---') || '';
+      }
+      out.push({ name: e.name, description: String(desc).slice(0, 200), hasSkillMd: fs.existsSync(md) });
+    }
+  } catch { /* belum ada folder skills */ }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+function redactMcp(cfg) {
+  if (!cfg || typeof cfg !== 'object') return {};
+  return {
+    type: cfg.type || (cfg.url ? 'http' : 'stdio'),
+    command: cfg.command || null,
+    args: Array.isArray(cfg.args) ? cfg.args.map(String).slice(0, 10) : [],
+    url: cfg.url || null,
+    envKeys: cfg.env && typeof cfg.env === 'object' ? Object.keys(cfg.env) : [],
+    headerKeys: cfg.headers && typeof cfg.headers === 'object' ? Object.keys(cfg.headers) : [],
+  };
+}
+function listMcp(workspaceRoot) {
+  const out = [];
+  const userCfg = readJsonFile(CLAUDE_JSON, {});
+  for (const [name, cfg] of Object.entries(userCfg.mcpServers || {}))
+    out.push({ name, scope: 'user', ...redactMcp(cfg) });
+  if (workspaceRoot) {
+    const proj = readJsonFile(path.join(workspaceRoot, '.mcp.json'), {});
+    for (const [name, cfg] of Object.entries(proj.mcpServers || {}))
+      out.push({ name, scope: 'project (.mcp.json workspace)', ...redactMcp(cfg) });
+  }
+  return out;
+}
+function listPlugins() {
+  const out = [];
+  const store = path.join(CLAUDE_HOME, '.claude', 'plugins', 'store');
+  try {
+    for (const f of fs.readdirSync(store)) {
+      if (!f.endsWith('.json')) continue;
+      const d = readJsonFile(path.join(store, f), {});
+      out.push({ name: d.name || f.replace(/\.json$/, ''), version: d.version || null, builtin: /_builtin-/.test(f) });
+    }
+  } catch { /* belum ada */ }
+  return out;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -239,7 +401,90 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
-    const mWs = /^\/api\/sessions\/([a-f0-9]+)\/(files|file|git|terminal|upload)$/.exec(p);
+    // Slash /clear & /compact (nyata, tanpa bakar kuota model)
+    const mSlash = /^\/api\/sessions\/([a-f0-9]+)\/(clear|compact)$/.exec(p);
+    if (mSlash && req.method === 'POST') {
+      const s = db.sessions.find((x) => x.id === mSlash[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      if (mSlash[2] === 'clear') {
+        const n = (s.messages || []).length;
+        s.messages = []; s.compactedTotals = null;
+        saveDb(db); audit('session_clear', `${s.id} msgs=${n}`);
+        return json(res, 200, { ok: true, cleared: n, totals: sessionTotals(s) });
+      }
+      const totals = sessionTotals(s);
+      const lines = (s.messages || []).slice(-30).map((m) =>
+        `${m.role === 'user' ? 'User' : 'Claude'}: ${String(m.text || '').replace(/\s+/g, ' ').slice(0, 240)}`);
+      s.compactedTotals = totals;
+      s.messages = [{
+        role: 'assistant',
+        text: `Ringkasan compact lokal (tanpa memanggil model): ${(s.messages || []).length} pesan sebelumnya diringkas. Total token terpakai sebelum compact tetap tercatat di chip sesi.\n\n` + lines.join('\n'),
+        thoughts: '', tools: [], usage: null, model: db.byok ? db.byok.model : null,
+        t: new Date().toISOString(), compacted: true,
+      }];
+      saveDb(db); audit('session_compact', s.id);
+      return json(res, 200, { ok: true, totals: sessionTotals(s) });
+    }
+
+    // Plugin / Skills / MCP
+    if (p === '/api/plugins' && req.method === 'GET') {
+      const sid = url.searchParams.get('session') || '';
+      const s = db.sessions.find((x) => x.id === sid);
+      return json(res, 200, {
+        skills: listSkills(), mcp: listMcp(s ? wsDir(s.id) : null), plugins: listPlugins(),
+        note: 'Skill dibuat di ~/.claude/skills server (HOME Claude Code). MCP user di ~/.claude.json, MCP project dibaca dari .mcp.json workspace. Nilai env/header MCP tidak pernah ditampilkan.',
+      });
+    }
+    if (p === '/api/plugins/skill' && req.method === 'POST') {
+      const { name, description, content } = await body(req, 2e5);
+      const slug = String(name || '').trim().toLowerCase().replace(/[^a-z0-9\-_]/g, '-').replace(/^-+|-+$/g, '');
+      if (!slug || slug.length > 64) return json(res, 400, { error: 'Nama skill wajib (huruf kecil, angka, strip).' });
+      if (!description || !content) return json(res, 400, { error: 'Deskripsi dan isi skill wajib.' });
+      const dir = path.join(SKILLS_DIR, slug);
+      if (fs.existsSync(path.join(dir, 'SKILL.md'))) return json(res, 409, { error: 'Skill itu sudah ada. Hapus dulu bila mau mengganti.' });
+      fs.mkdirSync(dir, { recursive: true });
+      const md = `---\nname: ${slug}\ndescription: ${String(description).replace(/\n/g, ' ').slice(0, 300)}\n---\n\n${String(content).slice(0, 50000)}\n`;
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), md);
+      audit('skill_create', slug);
+      return json(res, 200, { ok: true, skill: slug });
+    }
+    const mSkillDel = /^\/api\/plugins\/skill\/([a-z0-9\-_]+)$/.exec(p);
+    if (mSkillDel && req.method === 'DELETE') {
+      const dir = path.join(SKILLS_DIR, mSkillDel[1]);
+      if (!fs.existsSync(dir)) return json(res, 404, { error: 'Skill tidak ditemukan.' });
+      fs.rmSync(dir, { recursive: true, force: true });
+      audit('skill_delete', mSkillDel[1]);
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/plugins/mcp' && req.method === 'POST') {
+      const { name, command, url: mcpUrl, args } = await body(req);
+      const cleanName = String(name || '').trim().replace(/[^\w\-]/g, '');
+      if (!cleanName) return json(res, 400, { error: 'Nama MCP wajib.' });
+      if (!command && !mcpUrl) return json(res, 400, { error: 'Isi command (stdio) atau URL (http).' });
+      if (mcpUrl && !/^https?:\/\//.test(mcpUrl)) return json(res, 400, { error: 'URL MCP harus http/https.' });
+      const cfg = readJsonFile(CLAUDE_JSON, {});
+      cfg.mcpServers = cfg.mcpServers || {};
+      if (cfg.mcpServers[cleanName]) return json(res, 409, { error: 'MCP itu sudah ada. Hapus dulu bila mau mengganti.' });
+      cfg.mcpServers[cleanName] = mcpUrl
+        ? { type: 'http', url: String(mcpUrl).slice(0, 500) }
+        : { command: String(command).slice(0, 300), args: String(args || '').split(/\s+/).filter(Boolean).slice(0, 20) };
+      fs.mkdirSync(path.dirname(CLAUDE_JSON), { recursive: true });
+      fs.writeFileSync(CLAUDE_JSON, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+      audit('mcp_add', cleanName);
+      return json(res, 200, { ok: true, mcp: cleanName });
+    }
+    const mMcpDel = /^\/api\/plugins\/mcp\/([\w\-]+)$/.exec(p);
+    if (mMcpDel && req.method === 'DELETE') {
+      const cfg = readJsonFile(CLAUDE_JSON, {});
+      if (!cfg.mcpServers || !cfg.mcpServers[mMcpDel[1]])
+        return json(res, 404, { error: 'MCP user tidak ditemukan (MCP project di .mcp.json dihapus lewat file manager).' });
+      delete cfg.mcpServers[mMcpDel[1]];
+      fs.writeFileSync(CLAUDE_JSON, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+      audit('mcp_delete', mMcpDel[1]);
+      return json(res, 200, { ok: true });
+    }
+
+    const mWs = /^\/api\/sessions\/([a-f0-9]+)\/(files|file|git|terminal|upload|fs|download|export|import)$/.exec(p);
     if (mWs) {
       const s = db.sessions.find((x) => x.id === mWs[1]);
       if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
@@ -247,12 +492,13 @@ const server = http.createServer(async (req, res) => {
       if (mWs[2] === 'files' && req.method === 'GET') {
         const out = [];
         const walk = (dir, rel, depth) => {
-          if (depth > 4 || out.length > 300) return;
-          for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          if (depth > 6 || out.length > 1000) return;
+          for (const e of fs.readdirSync(dir, { withFileTypes: true })
+              .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))) {
             if (e.name === '.git' || e.name === 'node_modules') continue;
             const r = rel ? rel + '/' + e.name : e.name;
-            if (e.isDirectory()) { out.push({ name: r + '/', dir: true }); walk(path.join(dir, e.name), r, depth + 1); }
-            else out.push({ name: r, size: fs.statSync(path.join(dir, e.name)).size });
+            if (e.isDirectory()) { out.push({ name: r, path: r, dir: true, depth }); walk(path.join(dir, e.name), r, depth + 1); }
+            else out.push({ name: e.name, path: r, dir: false, depth, size: fs.statSync(path.join(dir, e.name)).size });
           }
         };
         walk(wsDir(s.id), '', 0);
@@ -261,7 +507,83 @@ const server = http.createServer(async (req, res) => {
       if (mWs[2] === 'file' && req.method === 'GET') {
         const fp = safeWsPath(s.id, url.searchParams.get('path') || '');
         if (!fp || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) return json(res, 404, { error: 'File tidak ada.' });
-        return json(res, 200, { path: url.searchParams.get('path'), text: fs.readFileSync(fp, 'utf8').slice(0, 100000) });
+        const buf = fs.readFileSync(fp);
+        const binary = buf.subarray(0, 8192).includes(0);
+        return json(res, 200, { path: url.searchParams.get('path'), binary, size: buf.length,
+          text: binary ? '' : buf.toString('utf8').slice(0, 200000) });
+      }
+      if (mWs[2] === 'file' && req.method === 'POST') {
+        const { path: rel, text } = await body(req, 4e6);
+        const fp = safeWsPath(s.id, rel || '');
+        if (!fp || fp === wsDir(s.id)) return json(res, 400, { error: 'Path tidak valid.' });
+        fs.mkdirSync(path.dirname(fp), { recursive: true });
+        fs.writeFileSync(fp, String(text ?? ''));
+        audit('file_save', `${s.id} ${rel}`);
+        return json(res, 200, { ok: true, path: rel, size: fs.statSync(fp).size });
+      }
+      if (mWs[2] === 'fs' && req.method === 'POST') {
+        const { action, path: rel, to } = await body(req);
+        const fp = safeWsPath(s.id, rel || '');
+        if (!fp || fp === wsDir(s.id)) return json(res, 400, { error: 'Path tidak valid / di luar workspace.' });
+        try {
+          if (action === 'mkdir') { fs.mkdirSync(fp, { recursive: true }); }
+          else if (action === 'create') {
+            if (fs.existsSync(fp)) return json(res, 409, { error: 'File sudah ada.' });
+            fs.mkdirSync(path.dirname(fp), { recursive: true }); fs.writeFileSync(fp, '');
+          } else if (action === 'rename') {
+            const dest = safeWsPath(s.id, to || '');
+            if (!dest || dest === wsDir(s.id)) return json(res, 400, { error: 'Path tujuan tidak valid / di luar workspace.' });
+            if (!fs.existsSync(fp)) return json(res, 404, { error: 'Sumber tidak ada.' });
+            if (fs.existsSync(dest)) return json(res, 409, { error: 'Tujuan sudah ada.' });
+            fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.renameSync(fp, dest);
+          } else if (action === 'delete') {
+            if (!fs.existsSync(fp)) return json(res, 404, { error: 'Path tidak ada.' });
+            fs.rmSync(fp, { recursive: true, force: true });
+          } else return json(res, 400, { error: 'Aksi tidak dikenal.' });
+        } catch (e) { return json(res, 400, { error: e.message }); }
+        audit('fs_' + action, `${s.id} ${rel}${to ? ' -> ' + to : ''}`);
+        return json(res, 200, { ok: true });
+      }
+      if (mWs[2] === 'download' && req.method === 'GET') {
+        const fp = safeWsPath(s.id, url.searchParams.get('path') || '');
+        if (!fp || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) return json(res, 404, { error: 'File tidak ada.' });
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${path.basename(fp).replace(/"/g, '')}"`,
+          'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(fp));
+      }
+      if (mWs[2] === 'export' && req.method === 'GET') {
+        const entries = collectWorkspace(wsDir(s.id));
+        const zip = zipCreate(entries);
+        audit('workspace_export', `${s.id} files=${entries.length} bytes=${zip.length}`);
+        res.writeHead(200, { 'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="workspace-${s.project || s.id}.zip"`,
+          'Cache-Control': 'no-store' });
+        return res.end(zip);
+      }
+      if (mWs[2] === 'import' && req.method === 'POST') {
+        const { dataBase64 } = await body(req, 40e6);
+        if (!dataBase64) return json(res, 400, { error: 'Data ZIP kosong.' });
+        const buf = Buffer.from(dataBase64, 'base64');
+        if (buf.length > 30 * 1024 * 1024) return json(res, 400, { error: 'ZIP melebihi batas 30 MB.' });
+        let entries;
+        try { entries = zipParse(buf); } catch (e) { return json(res, 400, { error: e.message }); }
+        // Validasi semua path dulu (anti zip-slip) sebelum menulis apa pun.
+        const targets = [];
+        for (const e of entries) {
+          const clean = e.name.replace(/\\/g, '/').replace(/^\.\//, '');
+          if (!clean || clean.startsWith('/') || clean.split('/').includes('..'))
+            return json(res, 400, { error: `Path ZIP tidak aman: ${e.name}` });
+          const fp = safeWsPath(s.id, clean);
+          if (!fp || fp === wsDir(s.id)) return json(res, 400, { error: `Path ZIP di luar workspace: ${e.name}` });
+          targets.push({ fp, data: e.data, name: clean });
+        }
+        for (const t of targets) {
+          fs.mkdirSync(path.dirname(t.fp), { recursive: true });
+          fs.writeFileSync(t.fp, t.data);
+        }
+        audit('workspace_import', `${s.id} files=${targets.length}`);
+        return json(res, 200, { ok: true, files: targets.length, names: targets.map((t) => t.name).slice(0, 50) });
       }
       if (mWs[2] === 'git' && req.method === 'GET') {
         const st = await runCmd('git', ['status', '--short', '--branch'], wsDir(s.id));
@@ -279,14 +601,16 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { code: r.code, stdout: cleanNoise(r.stdout).slice(0, 20000), stderr: cleanNoise(r.stderr).slice(0, 5000) });
       }
       if (mWs[2] === 'upload' && req.method === 'POST') {
-        const { name, dataBase64 } = await body(req, 8e6);
+        const { name, dataBase64, dir: relDir } = await body(req, 16e6);
         const safe = path.basename(String(name || 'lampiran')).replace(/[^\w.\- ]/g, '_');
         if (!dataBase64) return json(res, 400, { error: 'Data lampiran kosong.' });
-        const dir = path.join(wsDir(s.id), 'uploads');
+        const rel = relDir && relDir !== '.' ? String(relDir).replace(/\/+$/, '') : (relDir === '.' ? '' : 'uploads');
+        const dir = safeWsPath(s.id, rel);
+        if (!dir) return json(res, 400, { error: 'Folder tujuan di luar workspace.' });
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, safe), Buffer.from(dataBase64, 'base64'));
-        audit('upload', safe);
-        return json(res, 200, { ok: true, path: 'uploads/' + safe });
+        audit('upload', (rel ? rel + '/' : '') + safe);
+        return json(res, 200, { ok: true, path: (rel ? rel + '/' : '') + safe });
       }
     }
 
@@ -405,4 +729,4 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module)
   server.listen(PORT, '0.0.0.0', () => console.log(`claude-code-diremotin listen ${PORT}`));
-module.exports = { cleanNoise, usageOf, NOISE };
+module.exports = { cleanNoise, usageOf, NOISE, zipCreate, zipParse, crc32 };

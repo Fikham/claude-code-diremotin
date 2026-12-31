@@ -67,3 +67,23 @@ curl -s http://127.0.0.1:3005/health
   stdin dan penanda `unrecognized_model` difilter, error asli tetap tampil.
 - Belum aktif: demo client terpisah, sandbox container per sesi,
   sisa kuota provider dari API.
+
+## Paket 1 — UI HP + file manager + plugin (2027-01-01)
+
+- UI HP: breakpoint drawer 1100px, sidebar sembunyi default di HP/tablet
+  dibuka hamburger + overlay, header ringkas tidak kepotong, composer lega,
+  target sentuh 44px, tiga tema tetap, desktop tidak regresi.
+  Screenshot 390px dan 1280px overflow 0.
+- File manager workspace sesi: pohon folder, buka/edit/simpan file teks,
+  buat file/folder, rename/pindah, hapus dengan konfirmasi, upload,
+  download, ekspor ZIP workspace, impor ZIP proyek (anti zip-slip atomik,
+  batas ZIP 30 MB, 2000 entri, total 100 MB, per file 50 MB).
+  Semua path terkunci workspace sesi, auth pemilik wajib.
+- Menu Plugin: daftar skills `~/.claude/skills` server + buat/hapus skill
+  (SKILL.md), MCP user `~/.claude.json` tambah/hapus + MCP project
+  `.mcp.json` workspace dibaca, plugin Claude Code tercatat.
+  Nilai env/header MCP tidak pernah ditampilkan. Plugin marketplace
+  dari UI belum didukung.
+- Slash commands composer + autocomplete: `/help`, `/clear`,
+  `/compact` (ringkasan lokal tanpa memanggil model, token tetap tercatat),
+  `/model <nama>`, `/cost`.
