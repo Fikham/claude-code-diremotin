@@ -1,126 +1,823 @@
 <!doctype html>
 <html lang="id"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Claude Code Diremotin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800&family=Archivo+Black&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f8f9fc;--panel:#fff;--ink:#1b1e28;--muted:#6b7280;--accent:#4f6df5;--line:#e3e6ef;--radius:18px;--font:system-ui,sans-serif}
-body[data-theme=diremotin]{--bg:#dddffb;--panel:#fff;--ink:#0f1535;--muted:#3c4370;--accent:#e8532e;--line:#0f1535;--radius:14px;--font:Archivo,system-ui,sans-serif}
-body[data-theme=coding]{--bg:#0b0e14;--panel:#11161f;--ink:#d6deeb;--muted:#7f8aa3;--accent:#7ee787;--line:#232b3a;--radius:8px;--font:ui-monospace,Menlo,monospace}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);min-height:100dvh;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
-header b{font-size:17px} .sp{flex:1}
-select,button,input{font:inherit;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 12px}
-button{cursor:pointer} .primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
-body[data-theme=diremotin] .primary{box-shadow:3px 3px 0 #0f1535}
-main{flex:1;width:min(860px,100%);margin:0 auto;padding:20px 16px 130px}
-#hello{text-align:center;margin:8vh 0 24px} #hello h1{font-size:clamp(28px,6vw,44px);margin:0 0 8px}
-#hello p{color:var(--muted)}
-.msg{margin:14px 0;padding:14px 16px;border-radius:var(--radius);background:var(--panel);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;line-height:1.55}
-.msg.user{margin-left:12%;border-color:var(--accent)}
-.msg .who{font-size:12px;color:var(--muted);margin-bottom:6px}
-.tool{font-size:13px;color:var(--muted);border-left:3px solid var(--accent);padding:6px 10px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
-#composer{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;width:min(860px,calc(100% - 24px));display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:8px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
-#prompt{flex:1;border:0;outline:0;background:transparent;resize:none;max-height:140px;padding:10px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:16px 0}
-.card label{display:block;margin:12px 0 4px;font-size:13px;color:var(--muted)}
-.card input,.card select{width:100%}
-.warn{color:var(--accent);font-size:13px}
-.hidden{display:none}
+
+
+* { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+html, body { overflow-x: clip; max-width: 100%; text-size-adjust: 100%; margin: 0; }
+button, [role="button"], select, summary { min-height: 44px; }
+button { cursor: pointer; font: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+::selection { background: var(--accent); color: var(--on-accent); }
+
+/* ---------- Token tema ---------- */
+.app {
+  --bg:#f8fafd; --surface:#ffffff; --surface2:#eef2f7; --text:#1f1f1f; --dim:#5f6368;
+  --border:#dde3ea; --accent:#0b57d0; --on-accent:#ffffff; --focus:#0b57d0;
+  --user-bubble:#e8f0fe; --radius:20px; --radius-sm:14px; --border-w:1px;
+  --shadow:0 8px 28px rgba(60,64,67,.14); --card-shadow:none;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  --term-bg:#202124; --term-text:#9fe3b0;
+  --diff-add-bg:#e6f4ea; --diff-add:#137333; --diff-del-bg:#fce8e6; --diff-del:#a50e0e;
+  --warn-bg:#fef7e0; --warn-border:#f9ab00; --warn-text:#7a5c00;
+  --ok:#137333; --hot:#d93025;
+  background:var(--bg); color:var(--text); font-family:var(--font);
+  height:100dvh; display:flex; overflow:hidden;
+}
+.app[data-theme="diremotin"] {
+  --bg:#dddffb; --surface:#ffffff; --surface2:#cdd4f8; --text:#0f1535; --dim:#4a5170;
+  --border:#0f1535; --accent:#e8532e; --on-accent:#ffffff; --focus:#2f3fbf;
+  --user-bubble:#0f1535; --radius:13px; --radius-sm:10px; --border-w:2px;
+  --shadow:0 4px 0 #0f1535; --card-shadow:0 4px 0 #0f1535;
+  --font:"Archivo", system-ui, sans-serif;
+  --font-head:"Archivo Black", "Archivo", Arial, sans-serif;
+  --term-bg:#0f1535; --term-text:#9fe3b0;
+  --warn-bg:#fff3e0; --warn-border:#0f1535; --warn-text:#0f1535;
+  --ok:#137333; --hot:#e8532e;
+}
+.app[data-theme="coding"] {
+  --bg:#0d1117; --surface:#161b22; --surface2:#1c2128; --text:#e6edf3; --dim:#8b949e;
+  --border:#30363d; --accent:#3fb950; --on-accent:#06210d; --focus:#58a6ff;
+  --user-bubble:#1f6feb33; --radius:8px; --radius-sm:6px; --border-w:1px;
+  --shadow:0 8px 28px rgba(0,0,0,.5); --card-shadow:none;
+  --font: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  --font-head: ui-monospace, "JetBrains Mono", monospace;
+  --term-bg:#010409; --term-text:#3fb950;
+  --diff-add-bg:#12261a; --diff-add:#3fb950; --diff-del-bg:#2d1215; --diff-del:#f85149;
+  --warn-bg:#2d2103; --warn-border:#d29922; --warn-text:#e3b341;
+  --ok:#3fb950; --hot:#f85149;
+}
+.app[data-theme="diremotin"] .user-text { color:#dddffb; }
+
+/* ---------- Kerangka ---------- */
+.sidebar {
+  width:288px; flex:0 0 auto; display:flex; flex-direction:column; gap:4px;
+  padding:14px 12px calc(12px + env(safe-area-inset-bottom)); background:var(--surface2);
+  border-right:var(--border-w) solid var(--border); overflow-y:auto; z-index:40;
+  transition: margin .22s ease, transform .22s ease;
+}
+.app[data-theme="diremotin"] .sidebar { background:#cdd4f8; }
+.sidebar.closed { margin-left:-288px; }
+.main { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; position:relative; }
+.topbar {
+  display:flex; align-items:center; gap:8px; padding:8px 14px; padding-top:calc(8px + env(safe-area-inset-top));
+  border-bottom:var(--border-w) solid var(--border); background:var(--bg); z-index:20; flex-wrap:wrap;
+}
+.brand { font-family:var(--font-head); font-size:19px; letter-spacing:-.01em; white-space:nowrap; }
+.brand i { color:var(--accent); font-style:normal; }
+.spacer { flex:1; }
+.icon-btn {
+  width:44px; height:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center;
+  border-radius:999px; border:var(--border-w) solid transparent; background:transparent; color:var(--text);
+  flex:0 0 auto; user-select:none;
+}
+.icon-btn:hover { background:var(--surface2); }
+.app[data-theme="diremotin"] .icon-btn { border-color:var(--border); background:var(--surface); border-radius:12px; box-shadow:0 3px 0 var(--border); }
+.pill-btn {
+  min-height:44px; padding:0 16px; border-radius:999px; border:var(--border-w) solid var(--border);
+  background:var(--surface); color:var(--text); font-weight:700; font-size:14px; user-select:none;
+  display:inline-flex; align-items:center; gap:7px; white-space:nowrap;
+}
+.pill-btn[aria-pressed="true"] { background:var(--text); color:var(--bg); }
+.app[data-theme="diremotin"] .pill-btn { border-radius:13px; box-shadow:0 3px 0 var(--border); }
+.app[data-theme="diremotin"] .pill-btn[aria-pressed="true"] { background:#0f1535; color:#dddffb; }
+.status-chip {
+  display:inline-flex; align-items:center; gap:7px; min-height:36px; padding:4px 12px;
+  border:var(--border-w) solid var(--border); border-radius:999px; background:var(--surface);
+  font-size:13px; font-weight:600; white-space:nowrap;
+}
+.dot { width:9px; height:9px; border-radius:999px; background:#5ee08a; flex:0 0 auto; }
+.dot.warn { background:#f9ab00; }
+
+/* ---------- Sidebar isi ---------- */
+.side-label { font-family:var(--mono); font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:14px 6px 6px; }
+.new-session {
+  width:100%; min-height:48px; border-radius:var(--radius-sm); border:var(--border-w) solid var(--border);
+  background:var(--surface); color:var(--text); font-weight:700; display:flex; align-items:center; gap:10px; padding:0 14px;
+  box-shadow:var(--card-shadow); user-select:none; text-align:left;
+}
+.session-item {
+  width:100%; text-align:left; border:var(--border-w) solid transparent; background:transparent; color:var(--text);
+  border-radius:var(--radius-sm); padding:10px 12px; display:flex; gap:10px; align-items:flex-start; min-height:52px;
+}
+.session-item:hover { background:var(--surface); }
+.session-item.active { background:var(--surface); border-color:var(--border); box-shadow:var(--card-shadow); }
+.session-title { font-weight:600; font-size:15px; line-height:1.35; display:block; }
+.session-meta { font-size:12.5px; color:var(--dim); display:block; margin-top:2px; font-family:var(--mono); }
+.badge-demo { font-family:var(--mono); font-size:10.5px; font-weight:700; letter-spacing:.06em; border:1.5px solid var(--warn-border); color:var(--warn-text); background:var(--warn-bg); border-radius:6px; padding:1px 6px; vertical-align:2px; margin-left:6px; }
+.theme-row { display:flex; gap:6px; flex-wrap:wrap; padding:0 2px; }
+.theme-btn {
+  flex:1 1 30%; min-height:48px; border-radius:var(--radius-sm); border:var(--border-w) solid var(--border);
+  background:var(--surface); color:var(--text); font-weight:700; font-size:13px; padding:6px 4px; line-height:1.25;
+  box-shadow:var(--card-shadow); user-select:none;
+}
+.theme-btn[aria-pressed="true"] { background:var(--accent); color:var(--on-accent); border-color:var(--border); }
+.swatch { display:block; height:12px; border-radius:4px; margin:0 auto 5px; width:34px; border:1px solid rgba(0,0,0,.18); }
+
+/* ---------- Chat ---------- */
+.chat-scroll { flex:1; overflow-y:auto; padding:18px 16px 12px; scroll-behavior:smooth; }
+.chat-col { max-width:820px; margin:0 auto; display:flex; flex-direction:column; gap:22px; }
+.greeting { padding:6vh 4px 0; }
+.greeting h1 { font-family:var(--font-head); font-size:clamp(30px,6.5vw,46px); line-height:1.12; margin:0 0 10px; letter-spacing:-.02em; }
+.greeting h1 i { color:var(--accent); font-style:normal; }
+.greeting p { color:var(--dim); font-size:16.5px; line-height:1.6; margin:0; max-width:600px; }
+.chip-row { display:flex; flex-wrap:wrap; gap:9px; margin-top:22px; }
+.suggest-chip {
+  min-height:48px; padding:10px 16px; border-radius:var(--radius-sm); border:var(--border-w) solid var(--border);
+  background:var(--surface); color:var(--text); font-size:14.5px; font-weight:600; text-align:left;
+  box-shadow:var(--card-shadow); user-select:none; max-width:100%;
+}
+.suggest-chip:hover { border-color:var(--accent); }
+.msg { display:flex; flex-direction:column; gap:10px; max-width:100%; }
+.msg.user { align-items:flex-end; }
+.user-bubble {
+  background:var(--user-bubble); border-radius:var(--radius); padding:12px 18px; max-width:min(88%,640px);
+  border:var(--border-w) solid transparent; box-shadow:var(--card-shadow);
+}
+.app[data-theme="diremotin"] .user-bubble { border-color:var(--border); }
+.user-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; line-height:1.6; }
+.assistant-head { display:flex; align-items:center; gap:9px; font-weight:700; font-size:14px; }
+.avatar {
+  width:30px; height:30px; border-radius:999px; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  background:var(--accent); color:var(--on-accent); font-family:var(--font-head); font-size:14px;
+  border:var(--border-w) solid var(--border);
+}
+.app[data-theme="diremotin"] .avatar { border-radius:9px; box-shadow:0 2px 0 var(--border); }
+.assistant-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; line-height:1.68; }
+.cursor::after { content:"▍"; color:var(--accent); animation:blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .cursor::after { animation:none; } .chat-scroll { scroll-behavior:auto; } }
+
+/* ---------- Kartu blok ---------- */
+.block-card {
+  border:var(--border-w) solid var(--border); border-radius:var(--radius-sm); background:var(--surface);
+  box-shadow:var(--card-shadow); overflow:hidden; max-width:100%;
+}
+.block-head {
+  display:flex; align-items:center; gap:9px; padding:10px 14px; font-weight:700; font-size:14px;
+  border-bottom:var(--border-w) solid var(--border); background:var(--surface2); flex-wrap:wrap;
+}
+.app[data-theme="diremotin"] .block-head { background:#cdd4f8; }
+.block-body { margin:0; padding:12px 14px; font-family:var(--mono); font-size:13.5px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+.block-card.terminal .block-body, .block-card.terminal .block-head { background:var(--term-bg); color:var(--term-text); border-color:var(--term-bg); }
+.block-card.approval { border-color:var(--warn-border); background:var(--warn-bg); }
+.block-card.approval .block-head { background:transparent; border-bottom-color:var(--warn-border); color:var(--warn-text); }
+.diff-line { display:block; padding:0 6px; border-radius:4px; }
+.diff-add { background:var(--diff-add-bg); color:var(--diff-add); }
+.diff-del { background:var(--diff-del-bg); color:var(--diff-del); }
+.approval-actions { display:flex; gap:10px; padding:0 14px 14px; flex-wrap:wrap; }
+.btn {
+  min-height:48px; padding:0 20px; border-radius:var(--radius-sm); border:var(--border-w) solid var(--border);
+  font-weight:700; font-size:15px; background:var(--surface); color:var(--text); user-select:none;
+  display:inline-flex; align-items:center; gap:8px; justify-content:center;
+}
+.btn.primary { background:var(--accent); color:var(--on-accent); }
+.app[data-theme="diremotin"] .btn { box-shadow:0 4px 0 var(--border); border-radius:13px; transition:transform .12s, box-shadow .12s; }
+.app[data-theme="diremotin"] .btn:active { transform:translateY(3px); box-shadow:0 1px 0 var(--border); }
+.btn:disabled { opacity:.55; cursor:default; }
+
+/* ---------- Composer ---------- */
+.composer-wrap { padding:8px 14px calc(12px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 26%); }
+.composer {
+  max-width:820px; margin:0 auto; background:var(--surface); border:var(--border-w) solid var(--border);
+  border-radius:26px; box-shadow:var(--shadow); padding:10px 12px 8px;
+}
+.app[data-theme="diremotin"] .composer { border-radius:16px; }
+.app[data-theme="coding"] .composer { border-radius:10px; }
+.composer textarea {
+  width:100%; border:0; background:transparent; color:var(--text); font:inherit; font-size:16.5px; line-height:1.5;
+  resize:none; outline:none; padding:8px 8px 2px; max-height:180px; min-height:44px;
+}
+.composer textarea::placeholder { color:var(--dim); }
+.composer-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.seg { display:inline-flex; border:var(--border-w) solid var(--border); border-radius:999px; overflow:hidden; background:var(--surface2); }
+.app[data-theme="diremotin"] .seg { border-radius:11px; }
+.seg button {
+  min-height:44px; padding:0 15px; border:0; background:transparent; color:var(--dim); font-weight:700; font-size:13.5px; user-select:none;
+}
+.seg button[aria-pressed="true"] { background:var(--text); color:var(--bg); }
+.app[data-theme="diremotin"] .seg button[aria-pressed="true"] { background:#0f1535; color:#dddffb; }
+.model-select {
+  min-height:44px; border:var(--border-w) solid var(--border); border-radius:999px; background:var(--surface2);
+  color:var(--text); font-weight:600; font-size:13.5px; padding:0 12px; max-width:190px;
+}
+.app[data-theme="diremotin"] .model-select { border-radius:11px; }
+.send-btn {
+  width:48px; height:48px; min-height:48px; border-radius:999px; border:var(--border-w) solid var(--border);
+  background:var(--accent); color:var(--on-accent); display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; user-select:none;
+}
+.app[data-theme="diremotin"] .send-btn { border-radius:13px; box-shadow:0 3px 0 var(--border); }
+.send-btn:disabled { opacity:.45; }
+.attach-chip {
+  display:inline-flex; align-items:center; gap:7px; border:var(--border-w) solid var(--border); background:var(--surface2);
+  border-radius:999px; padding:5px 6px 5px 12px; font-size:13px; font-weight:600; margin:2px 4px 6px 6px; max-width:100%;
+}
+.attach-chip button { width:32px; height:32px; min-height:32px; border-radius:999px; border:0; background:transparent; color:var(--text); display:inline-flex; align-items:center; justify-content:center; }
+.composer-note { max-width:820px; margin:8px auto 0; text-align:center; font-size:12.5px; color:var(--dim); line-height:1.5; padding:0 8px; }
+
+/* ---------- Panel backend & workspace ---------- */
+.panel-scroll { flex:1; overflow-y:auto; padding:20px 16px 40px; }
+.panel-col { max-width:920px; margin:0 auto; display:flex; flex-direction:column; gap:26px; }
+.panel-col h2 { font-family:var(--font-head); font-size:clamp(24px,5vw,34px); margin:0 0 8px; letter-spacing:-.02em; }
+.panel-col h2 i { color:var(--accent); font-style:normal; }
+.panel-col h3 { font-family:var(--font-head); font-size:19px; margin:0 0 10px; }
+.panel-col p.lead { color:var(--dim); line-height:1.65; margin:0; font-size:15.5px; }
+.arch { display:flex; flex-direction:column; gap:0; align-items:stretch; }
+.arch-box {
+  border:var(--border-w) solid var(--border); background:var(--surface); border-radius:var(--radius-sm);
+  padding:14px 16px; box-shadow:var(--card-shadow);
+}
+.arch-box b { display:block; font-size:15.5px; margin-bottom:3px; }
+.arch-box span { color:var(--dim); font-size:14px; line-height:1.55; display:block; }
+.arch-arrow { align-self:center; color:var(--accent); font-size:20px; line-height:1; padding:5px 0; font-weight:800; }
+.table-wrap { overflow-x:auto; border:var(--border-w) solid var(--border); border-radius:var(--radius-sm); background:var(--surface); box-shadow:var(--card-shadow); }
+table.spec { width:100%; border-collapse:collapse; font-size:14px; min-width:520px; }
+table.spec th, table.spec td { text-align:left; padding:10px 13px; border-bottom:1px solid var(--border); vertical-align:top; line-height:1.5; }
+table.spec th { background:var(--surface2); font-size:12.5px; letter-spacing:.05em; text-transform:uppercase; color:var(--dim); }
+table.spec tr:last-child td { border-bottom:0; }
+code.inline, td code { font-family:var(--mono); font-size:13px; background:var(--surface2); padding:1px 6px; border-radius:5px; overflow-wrap:anywhere; }
+.grid2 { display:grid; grid-template-columns:1fr; gap:14px; }
+@media (min-width:760px) { .grid2 { grid-template-columns:1fr 1fr; } .arch { flex-direction:row; align-items:stretch; } .arch-box { flex:1; } .arch-arrow { align-self:center; padding:0 6px; transform:rotate(-90deg); } }
+.info-card { border:var(--border-w) solid var(--border); background:var(--surface); border-radius:var(--radius-sm); padding:16px; box-shadow:var(--card-shadow); }
+.info-card h4 { margin:0 0 8px; font-size:15.5px; }
+.info-card ul { margin:0; padding-left:19px; color:var(--dim); line-height:1.65; font-size:14.5px; }
+.steps { display:flex; flex-direction:column; gap:12px; }
+.step { display:flex; gap:13px; align-items:flex-start; }
+.step-num {
+  width:30px; height:30px; flex:0 0 auto; border-radius:999px; background:var(--text); color:var(--bg);
+  display:inline-flex; align-items:center; justify-content:center; font-weight:800; font-size:14px;
+  border:var(--border-w) solid var(--border);
+}
+.step b { display:block; margin-bottom:2px; }
+.step span { color:var(--dim); font-size:14.5px; line-height:1.6; display:block; }
+.warn-banner {
+  border:var(--border-w) solid var(--warn-border); background:var(--warn-bg); color:var(--warn-text);
+  border-radius:var(--radius-sm); padding:13px 16px; font-size:14.5px; line-height:1.6; font-weight:600;
+}
+
+/* ---------- Drawer workspace & modal ---------- */
+.scrim { position:fixed; inset:0; background:rgba(10,12,30,.45); z-index:50; border:0; padding:0; }
+.drawer {
+  position:fixed; top:0; right:0; bottom:0; width:min(420px,94vw); z-index:60; background:var(--bg); color:var(--text);
+  border-left:var(--border-w) solid var(--border); display:flex; flex-direction:column; box-shadow:var(--shadow);
+  font-family:var(--font);
+}
+.drawer-head { display:flex; align-items:center; gap:8px; padding:12px 14px; padding-top:calc(12px + env(safe-area-inset-top)); border-bottom:var(--border-w) solid var(--border); }
+.drawer-body { flex:1; overflow-y:auto; padding:16px; padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
+.tabs { display:flex; gap:6px; padding:10px 14px 0; flex-wrap:wrap; }
+.tab-btn { min-height:44px; padding:0 15px; border-radius:999px; border:var(--border-w) solid var(--border); background:var(--surface); color:var(--text); font-weight:700; font-size:13.5px; user-select:none; }
+.tab-btn[aria-pressed="true"] { background:var(--text); color:var(--bg); }
+.file-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:var(--radius-sm); font-family:var(--mono); font-size:14px; min-height:48px; }
+.file-row:hover { background:var(--surface2); }
+.file-row .dim { color:var(--dim); font-size:12.5px; margin-left:auto; }
+.field label { display:block; font-weight:700; font-size:14px; margin:16px 0 7px; }
+.field input, .field select {
+  width:100%; min-height:50px; border:var(--border-w) solid var(--border); border-radius:var(--radius-sm);
+  background:var(--surface); color:var(--text); font:inherit; font-size:15px; padding:0 14px;
+}
+.field .hint { color:var(--dim); font-size:13px; line-height:1.55; margin-top:6px; }
+.modal {
+  position:fixed; z-index:70; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:min(520px,94vw); max-height:92dvh; overflow-y:auto; background:var(--bg); color:var(--text);
+  border:var(--border-w) solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow);
+  padding:20px; font-family:var(--font);
+}
+.modal h3 { font-family:var(--font-head); margin:0 0 6px; font-size:21px; }
+
+@media (max-width:820px) {
+  .sidebar { position:fixed; top:0; bottom:0; left:0; width:min(300px,86vw); box-shadow:var(--shadow); transform:translateX(0); }
+  .sidebar.closed { margin-left:0; transform:translateX(-105%); }
+  .brand { font-size:15.5px; }
+  .hide-phone { display:none !important; }
+  .topbar { flex-wrap:nowrap; gap:5px; padding-left:8px; padding-right:8px; }
+  .pill-btn { padding:0 10px; font-size:13px; }
+  .icon-btn { width:40px; height:44px; min-height:44px; }
+  .brand { font-size:16px; }
+  table.spec { min-width:0; font-size:13.5px; }
+  table.spec th, table.spec td { padding:9px 10px; overflow-wrap:anywhere; }
+}</style>
+<style>
+.hidden{display:none!important}
+.meta-panel[hidden]{display:none!important}
+.topbar{flex-wrap:nowrap}
+@media (max-width:1150px){#liveChip{display:none}}
+.token-chip{font-family:var(--mono);font-size:12.5px}
+.bubble-wrap{position:relative}
+.tri-btn{width:44px;height:44px;min-height:44px;border-radius:999px;border:var(--border-w) solid var(--border);background:var(--surface);color:var(--dim);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;box-shadow:var(--card-shadow)}
+.tri-btn svg{transition:transform .18s ease}
+.tri-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
+.tri-btn[aria-expanded="true"]{color:var(--accent);border-color:var(--accent)}
+.meta-panel{border:var(--border-w) dashed var(--border);border-radius:var(--radius-sm);background:var(--surface);padding:12px 14px;display:flex;flex-direction:column;gap:10px;max-width:100%}
+.meta-panel h4{margin:0;font-size:13px;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.thoughts{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px;line-height:1.65;color:var(--dim);font-style:italic}
+.token-grid{display:flex;flex-wrap:wrap;gap:8px}
+.token-stat{border:var(--border-w) solid var(--border);border-radius:10px;padding:7px 11px;background:var(--surface2);font-family:var(--mono);font-size:13px}
+.token-stat b{display:block;font-size:16px}
+.step-row{font-family:var(--mono);font-size:13px;line-height:1.6;overflow-wrap:anywhere;border-left:3px solid var(--accent);padding:4px 10px}
+.assistant-meta-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.auth-wrap{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}
+.auth-card{width:min(440px,100%);background:var(--surface);border:var(--border-w) solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px}
+.term-input{display:flex;gap:8px;margin-top:10px}
+.term-input input{flex:1;min-height:48px;border:var(--border-w) solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-family:var(--mono);padding:0 12px;min-width:0}
+.file-btn{width:100%;text-align:left;background:transparent;border:0;color:var(--text);cursor:pointer}
+@media (max-width:820px){.token-chip{font-size:11.5px;padding:4px 8px}}
 </style></head><body>
-<header><b>Claude Code Diremotin</b><span id="status" style="color:var(--muted);font-size:13px"></span><div class="sp"></div>
-<select id="theme" aria-label="Tema"><option value="default">Default</option><option value="diremotin">Diremotin</option><option value="coding">Coding Serius</option></select>
-<button id="btnSettings">Pengaturan</button><button id="btnLogout" class="hidden">Keluar</button></header>
-<main>
-<section id="auth" class="card hidden"><h2 id="authTitle">Login pemilik</h2>
-<label>Username</label><input id="username" autocomplete="username">
-<label>Password</label><input id="password" type="password" autocomplete="current-password">
-<p id="authErr" class="warn"></p><button class="primary" id="btnAuth" style="width:100%">Masuk</button></section>
+<div class="app" id="app" data-theme="default">
+  <aside class="sidebar" id="sidebar" aria-label="Riwayat sesi dan tema">
+    <button type="button" class="new-session" id="btnNewToggle" aria-expanded="false">＋ Sesi baru</button>
+    <form class="field hidden" id="newForm">
+      <label for="newTitle">Judul sesi</label><input id="newTitle" placeholder="mis. Tambah halaman harga">
+      <label for="newProject">Proyek / workspace</label><input id="newProject" placeholder="mis. diremotin-web">
+      <button type="submit" class="btn primary" style="width:100%;margin-top:14px">Buat sesi</button>
+    </form>
+    <p class="side-label">Riwayat sesi</p>
+    <div id="sessionList"></div>
+    <p class="side-label">Tema sesuai mood</p>
+    <div class="theme-row" role="group" aria-label="Pilih tema tampilan" id="themeRow"></div>
+    <p class="side-label">Akun &amp; provider</p>
+    <div style="padding:0 6px;font-size:14px;line-height:1.6;color:var(--dim)">
+      <div><span class="dot" style="display:inline-block;margin-right:7px"></span><span id="ownerLabel">Pemilik</span></div>
+      <div style="font-family:var(--mono);font-size:12.5px;margin-top:4px" id="providerLabel">—</div>
+    </div>
+    <button type="button" class="new-session" style="margin-top:10px" id="btnSettingsSide">🔑 Pengaturan API key</button>
+    <button type="button" class="new-session hidden" style="margin-top:8px" id="btnLogout">Keluar</button>
+  </aside>
+  <button type="button" class="scrim hidden" id="sidebarScrim" aria-label="Tutup sidebar"></button>
 
-<section id="settings" class="card hidden"><h2>API key sendiri (BYOK)</h2>
-<p style="color:var(--muted)">Key disimpan terenkripsi di server, tidak pernah tampil lagi di frontend. Jangan tempel key di chat.</p>
-<label>Provider</label><select id="provider"></select>
-<p id="providerNote" style="color:var(--muted);font-size:13px"></p>
-<label>Model</label><input id="model" list="modelList" placeholder="mis. kb/auto-keybit">
-<datalist id="modelList"></datalist>
-<label>Base URL (opsional, kosongkan untuk bawaan provider)</label><input id="baseUrl" placeholder="https://api.keybit.web.id">
-<label>API key</label><input id="apiKey" type="password" autocomplete="off">
-<p id="byokMsg" class="warn"></p>
-<button class="primary" id="btnByok">Simpan key terenkripsi</button>
-<button id="btnByokDel">Hapus key</button></section>
+  <div class="main">
+    <header class="topbar">
+      <button type="button" class="icon-btn" id="btnSidebar" aria-label="Ciutkan sidebar">☰</button>
+      <span class="brand"><span class="hide-phone">Claude Code </span><i>Diremotin</i></span>
+      <span class="status-chip hide-phone" id="liveChip"><span class="dot"></span> Live · server sendiri</span>
+      <span class="status-chip token-chip" id="tokenChip" title="Total token sesi ini">⚡ 0 token</span>
+      <span class="spacer"></span>
+      <button type="button" class="pill-btn" id="tabChat" aria-pressed="true">Chat</button>
+      <button type="button" class="pill-btn" id="tabBackend" aria-pressed="false">▦ <span class="hide-phone">Rumusan</span> Backend</button>
+      <button type="button" class="icon-btn" id="btnDrawer" aria-label="Buka panel workspace: file, terminal, git, preview">🗂</button>
+      <button type="button" class="icon-btn" id="btnSettings" aria-label="Pengaturan akun, provider, dan API key">⚙</button>
+    </header>
 
-<div id="hello"><h1>Halo, ada yang bisa dibantu?</h1>
-<p>Claude Code pribadi di server Diremotin. Bebas coding dengan API key sendiri.</p>
-<p id="keyState" class="warn"></p></div>
-<div id="chat"></div>
-</main>
-<form id="composer"><select id="mode" aria-label="Mode"><option value="build">Build</option><option value="plan">Plan</option></select>
-<textarea id="prompt" rows="1" placeholder="Minta Claude Code bikin / perbaiki sesuatu..."></textarea>
-<button class="primary" id="btnSend">Kirim</button></form>
+    <div id="chatView" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="chat-scroll" id="chatScroll"><div class="chat-col" id="chatCol">
+        <div id="sessionHead" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"></div>
+        <div class="greeting" id="greeting">
+          <h1>Halo, ada yang bisa <i>dibantu</i>?</h1>
+          <p>Agen coding pribadimu, terhubung langsung ke Claude Code di server sendiri. Tulis tugasnya — baca file, ubah kode, jalankan perintah, tampilkan diff — dari HP maupun komputer.</p>
+          <p id="keyState" style="color:var(--hot);font-weight:600"></p>
+          <div class="chip-row" id="chipRow"></div>
+        </div>
+        <div id="messages" style="display:flex;flex-direction:column;gap:22px"></div>
+      </div></div>
+      <div class="composer-wrap">
+        <form class="composer" id="composer">
+          <div id="attachRow"></div>
+          <label for="prompt" style="position:absolute;left:-9999px">Prompt untuk Claude Code</label>
+          <textarea id="prompt" rows="2" placeholder="Tulis tugas coding… mis. perbaiki bug, buat fitur, jelaskan file"></textarea>
+          <div class="composer-bar">
+            <input type="file" id="fileInput" multiple hidden aria-label="Pilih lampiran">
+            <button type="button" class="icon-btn" id="btnAttach" aria-label="Lampirkan file">📎</button>
+            <div class="seg" role="group" aria-label="Mode kerja">
+              <button type="button" id="modePlan" aria-pressed="false">Plan</button>
+              <button type="button" id="modeBuild" aria-pressed="true">Build</button>
+            </div>
+            <label for="modelSelect" style="position:absolute;left:-9999px">Model dan provider</label>
+            <select id="modelSelect" class="model-select"></select>
+            <span class="spacer"></span>
+            <button type="button" class="send-btn hidden" id="btnStop" aria-label="Hentikan streaming jawaban">■</button>
+            <button type="submit" class="send-btn" id="btnSend" aria-label="Kirim prompt">↑</button>
+          </div>
+        </form>
+        <p class="composer-note" id="notice" role="status" style="color:var(--hot);font-weight:600"></p>
+        <p class="composer-note">Claude Code live di server Diremotin dengan API key sendiri. Jangan tempel API key di chat; key hanya masuk lewat Pengaturan dan tersimpan terenkripsi di server. Klik segitiga ▾ di bubble jawaban untuk melihat thoughts &amp; token.</p>
+      </div>
+    </div>
+
+    <div id="backendView" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="panel-scroll"><div class="panel-col">
+        <section><h2>Backend <i>Claude Code</i> — live</h2>
+        <p class="lead">Frontend chat ala Gemini, backend sesi Claude Code di server ham Diremotin. Full auth pemilik di belakang Cloudflare Access, bebas coding dengan API key sendiri (BYOK). Panel ini merangkum arsitektur yang benar-benar berjalan sekarang.</p></section>
+        <section><h3>Arsitektur berjalan</h3><div class="arch">
+          <div class="arch-box"><b>Frontend chat (HP + komputer)</b><span>Sidebar sesi/proyek, composer melayang, streaming, kartu tool/diff/terminal/approval, tiga tema, indikator token + thoughts per bubble.</span></div><div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>API server + auth</b><span>Login pemilik, sesi per workspace, SSE streaming, approval destruktif, audit log, BYOK AES-256-GCM.</span></div><div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>Workspace per sesi</b><span>Folder sesi di server: file explorer, terminal mini, git status/diff, preview file, lampiran uploads.</span></div><div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>Claude Code CLI headless</b><span><code class="inline">claude -p --output-format stream-json</code> stdin /dev/null, thoughts/tool/usage token diparse ke UI.</span></div>
+        </div></section>
+        <section><h3>Endpoint nyata</h3><div class="table-wrap"><table class="spec">
+          <tr><th>Endpoint</th><th>Fungsi</th></tr>
+          <tr><td><code>POST /api/login</code></td><td>Login pemilik, cookie httpOnly.</td></tr>
+          <tr><td><code>GET/POST/DELETE /api/sessions</code></td><td>Daftar, buat, hapus sesi + total token.</td></tr>
+          <tr><td><code>POST /api/sessions/:id/prompt</code></td><td>SSE: text, thought, tool, tool_result, usage, result, done.</td></tr>
+          <tr><td><code>GET /api/sessions/:id/files|file|git</code></td><td>Pohon file, isi file, status/log/diff git workspace.</td></tr>
+          <tr><td><code>POST /api/sessions/:id/terminal|upload</code></td><td>Terminal mini (destruktif ditolak), lampiran ke uploads/.</td></tr>
+          <tr><td><code>GET /preview/:id/*</code></td><td>Preview file workspace, auth pemilik, path dibatasi root sesi.</td></tr>
+          <tr><td><code>POST/DELETE /api/byok</code></td><td>Simpan/hapus BYOK terenkripsi; key tidak pernah tampil lagi.</td></tr>
+        </table></div></section>
+        <section><h3>Keamanan &amp; izin</h3><div class="grid2">
+          <div class="info-card"><h4>Auth &amp; BYOK</h4><ul><li>Cloudflare Access email pemilik + login pemilik aplikasi.</li><li>Key terenkripsi at-rest, tidak tampil di frontend/log.</li><li>Provider Keybit Anthropic-compatible, model bisa diganti di composer.</li></ul></div>
+          <div class="info-card"><h4>Mode izin</h4><ul><li><strong>Ask/Auto</strong> — prompt destruktif berhenti di approval card.</li><li><strong>Bypass</strong> — tanpa jeda, tetap audit log.</li><li>Terminal mini menolak perintah destruktif.</li></ul></div>
+          <div class="info-card"><h4>Token &amp; thoughts</h4><ul><li>Usage input/output/cache dari stream-json per jawaban.</li><li>Thoughts tampil bila provider mengirim thinking block.</li><li>Total token sesi di chip header.</li></ul></div>
+          <div class="info-card"><h4>Belum aktif (jujur)</h4><ul><li>Demo client terpisah belum dibuat.</li><li>Sandbox container per sesi belum; workspace folder per sesi.</li><li>Sisa kuota provider belum terbaca dari API Keybit.</li></ul></div>
+        </div></section>
+        <div class="warn-banner">Status jujur: chat, auth, BYOK, streaming thoughts/token, file/terminal/git/preview workspace sudah nyata. Demo client dan sandbox container per sesi menyusul.</div>
+      </div></div>
+    </div>
+  </div>
+
+  <button type="button" class="scrim hidden" id="drawerScrim" aria-label="Tutup panel workspace"></button>
+  <div class="drawer hidden" id="drawer" role="dialog" aria-label="Panel workspace">
+    <div class="drawer-head"><strong style="font-family:var(--font-head)">Workspace</strong>
+      <span class="session-meta" id="drawerMeta">-</span><span class="spacer"></span>
+      <button type="button" class="icon-btn" id="btnDrawerClose" aria-label="Tutup panel workspace">✕</button></div>
+    <div class="tabs" role="group" aria-label="Tab workspace" id="drawerTabs"></div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </div>
+
+  <button type="button" class="scrim hidden" id="settingsScrim" aria-label="Tutup pengaturan"></button>
+  <div class="modal hidden" id="settingsModal" role="dialog" aria-label="Pengaturan akun, provider, dan API key">
+    <div style="display:flex;align-items:center;gap:8px"><h3>Pengaturan</h3><span class="spacer"></span>
+      <button type="button" class="icon-btn" id="btnSettingsClose" aria-label="Tutup pengaturan">✕</button></div>
+    <p style="color:var(--dim);line-height:1.6;margin:4px 0 0">Login pemilik penuh. Key dikirim sekali lewat HTTPS, disimpan terenkripsi server-side, tidak pernah tampil lagi di frontend.</p>
+    <div class="field"><label for="providerSelect">Provider</label><select id="providerSelect"></select>
+      <p class="hint" id="providerNote"></p></div>
+    <div class="field"><label for="modelInput">Model</label><input id="modelInput" list="modelList" placeholder="kb/auto-keybit">
+      <datalist id="modelList"></datalist></div>
+    <div class="field"><label for="baseUrlInput">Base URL (opsional)</label><input id="baseUrlInput" placeholder="https://api.keybit.web.id"></div>
+    <div class="field"><label for="apiKeyInput">API key (BYOK)</label>
+      <input id="apiKeyInput" type="password" autocomplete="off" placeholder="Kosongkan bila hanya ganti model">
+      <p class="hint" id="byokMsg"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+        <button type="button" class="btn primary" id="btnByokSave">Simpan key terenkripsi</button>
+        <button type="button" class="btn" id="btnByokDel">Hapus key</button>
+      </div></div>
+    <div class="field"><label>Mode izin perintah</label>
+      <div class="seg" role="group" aria-label="Mode izin perintah" id="permSeg">
+        <button type="button" data-perm="ask">Ask</button>
+        <button type="button" data-perm="auto">Auto</button>
+        <button type="button" data-perm="bypass">Bypass</button>
+      </div>
+      <p class="hint">Ask/Auto: prompt destruktif berhenti di approval card. Bypass: tanpa jeda, audit log tetap jalan.</p></div>
+    <div class="field"><label>Sisa kuota provider</label>
+      <p class="hint" style="margin-top:0">Belum terbaca dari API Keybit. Token terpakai per jawaban dan total sesi tampil di bubble dan chip header.</p></div>
+  </div>
+
+  <div class="auth-wrap hidden" id="authWrap"><div class="auth-card">
+    <h2 style="font-family:var(--font-head);margin:0 0 6px" id="authTitle">Login pemilik</h2>
+    <p style="color:var(--dim);line-height:1.6">Claude Code Diremotin — akses pemilik saja.</p>
+    <form class="field" id="authForm">
+      <label for="username">Username</label><input id="username" autocomplete="username">
+      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password">
+      <p class="hint" id="authErr" style="color:var(--hot);font-weight:600"></p>
+      <button type="submit" class="btn primary" id="btnAuth" style="width:100%;margin-top:14px">Masuk</button>
+    </form>
+  </div></div>
+</div>
 <script>
 const $=id=>document.getElementById(id);
-let sessionId=null, ownerSetup=false, providers={};
-const theme=localStorage.getItem('ccd-theme')||'default';
-document.body.dataset.theme=theme; $('theme').value=theme;
-$('theme').onchange=e=>{document.body.dataset.theme=e.target.value;localStorage.setItem('ccd-theme',e.target.value)};
-async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Number(n||0).toLocaleString('id-ID');
+let status=null,sessions=[],activeId=null,messages=[],mode=localStorage.getItem('ccd-mode')||'build';
+let permission=localStorage.getItem('ccd-perm')||'auto';
+let attachments=[],abortCtl=null,streaming=false;
+const SUGGESTIONS=['Perbaiki bug overflow HP di halaman shop','Susun rencana endpoint streaming sesi Claude Code','Buat file tes-keybit.txt berisi halo, lalu sebutkan isinya','Jelaskan struktur proyek ini dan file terpentingnya'];
+const THEMES=[{id:'default',label:'Default',sw:'linear-gradient(135deg,#fff 55%,#0b57d0)'},{id:'diremotin',label:'Diremotin',sw:'linear-gradient(135deg,#dddffb 55%,#e8532e)'},{id:'coding',label:'Coding Serius',sw:'linear-gradient(135deg,#0d1117 55%,#3fb950)'}];
+function setTheme(t){$('app').dataset.theme=t;localStorage.setItem('ccd-theme',t);
+  document.querySelectorAll('#themeRow .theme-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.theme===t));}
+$('themeRow').innerHTML=THEMES.map(t=>`<button type="button" class="theme-btn" data-theme="${t.id}" aria-pressed="false"><span class="swatch" style="background:${t.sw}"></span>${t.label}</button>`).join('');
+document.querySelectorAll('#themeRow .theme-btn').forEach(b=>b.onclick=()=>setTheme(b.dataset.theme));
+setTheme(localStorage.getItem('ccd-theme')||'default');
+function setMode(m){mode=m;localStorage.setItem('ccd-mode',m);
+  $('modePlan').setAttribute('aria-pressed',m==='plan');$('modeBuild').setAttribute('aria-pressed',m==='build');}
+$('modePlan').onclick=()=>setMode('plan');$('modeBuild').onclick=()=>setMode('build');setMode(mode);
+function setPerm(p){permission=p;localStorage.setItem('ccd-perm',p);
+  document.querySelectorAll('#permSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.perm===p));}
+document.querySelectorAll('#permSeg button').forEach(b=>b.onclick=()=>setPerm(b.dataset.perm));setPerm(permission);
+async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});
+  const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(d.detail||d.error||r.status);e.code=d.error;throw e}return d}
+function notice(t){$('notice').textContent=t||''}
+function activeSession(){return sessions.find(s=>s.id===activeId)}
+function updateTokenChip(totals){
+  const t=totals||(activeSession()&&activeSession().totals);
+  $('tokenChip').textContent='⚡ '+fmt(t?t.total:0)+' token sesi';
+  $('tokenChip').title=t?`Input ${fmt(t.input)} · Output ${fmt(t.output)} · Cache baca ${fmt(t.cacheRead)} · Cache buat ${fmt(t.cacheCreate)}`:'Total token sesi ini';
+}
+function renderSessions(){
+  $('sessionList').innerHTML=sessions.length?sessions.map(s=>`
+    <button type="button" class="session-item ${s.id===activeId?'active':''}" data-id="${s.id}" aria-current="${s.id===activeId}">
+      <span style="min-width:0"><span class="session-title">${esc(s.title)}</span>
+      <span class="session-meta">${esc(s.project)} · ${fmt(s.totals?s.totals.total:0)} token</span></span>
+    </button>`).join(''):'<p style="color:var(--dim);padding:0 6px">Belum ada sesi. Buat sesi baru untuk mulai.</p>';
+  document.querySelectorAll('.session-item').forEach(b=>b.onclick=()=>{selectSession(b.dataset.id);
+    if(innerWidth<=820)toggleSidebar(false);});
+  const s=activeSession();
+  $('sessionHead').innerHTML=s?`<span class="status-chip"><span class="dot"></span>${esc(s.project)} · ${esc(s.title)}</span>
+    <span class="spacer"></span>
+    <button type="button" class="icon-btn" id="btnDelSession" aria-label="Hapus sesi ${esc(s.title)}">🗑</button>`:'';
+  const del=$('btnDelSession');if(del)del.onclick=async()=>{await api('/api/sessions/'+activeId,{method:'DELETE'});
+    activeId=null;await loadSessions();};
+  $('drawerMeta').textContent=s?s.project+' · '+s.title:'-';
+  updateTokenChip();
+}
+async function loadSessions(){
+  const r=await api('/api/sessions');sessions=r.sessions;
+  if(!activeId&&sessions.length)activeId=sessions[0].id;
+  if(activeId&&!sessions.find(s=>s.id===activeId))activeId=sessions[0]?.id||null;
+  renderSessions();
+  if(activeId){const d=await api('/api/sessions/'+activeId);messages=d.messages||[];
+    const s=activeSession();if(s)s.totals=d.session.totals;}
+  else messages=[];
+  renderMessages();renderSessions();
+}
+async function selectSession(id){activeId=id;showView('chat');await loadSessions();}
+function toolCard(tool){
+  const name=tool.name||'Tool';const input=tool.input||{};
+  let body='',kind='tool';
+  if((name==='Edit'||name==='Write')&&(input.old_string||input.new_string||input.content)){
+    kind='diff';
+    const lines=[];
+    if(input.old_string)input.old_string.split('\n').forEach(l=>lines.push('- '+l));
+    (input.new_string||input.content||'').split('\n').forEach(l=>lines.push('+ '+l));
+    body=lines.join('\n');
+  }else body=JSON.stringify(input,null,1).slice(0,1200);
+  const title=(kind==='diff'?'Diff · ':'Tool · ')+name+(input.file_path?' · '+input.file_path:'')+(input.command?' · '+String(input.command).slice(0,80):'');
+  const bodyHtml=kind==='diff'
+    ?body.split('\n').map(l=>`<span class="diff-line ${l.startsWith('+')?'diff-add':l.startsWith('-')?'diff-del':''}">${esc(l)}</span>`).join('')
+    :esc(body);
+  return `<section class="block-card ${kind}" aria-label="${esc(title)}">
+    <div class="block-head"><span>${kind==='diff'?'🗎':'🔧'} ${esc(title)}</span><span class="spacer"></span>
+    <span class="session-meta">${tool.result!==undefined?'selesai':'berjalan'}</span></div>
+    <pre class="block-body">${bodyHtml}</pre>
+    ${tool.result?`<pre class="block-body" style="border-top:1px solid var(--border)">${esc(String(tool.result).slice(0,1500))}</pre>`:''}
+  </section>`;
+}
+function metaPanel(m){
+  const u=m.usage;
+  const steps=(m.tools||[]).map((t,i)=>`<div class="step-row">${i+1}. 🔧 ${esc(t.name)}${t.input&&t.input.file_path?' · '+esc(t.input.file_path):''}${t.input&&t.input.command?' · '+esc(String(t.input.command).slice(0,100)):''}</div>`).join('');
+  return `<div class="meta-panel" hidden>
+    <h4>🧠 Thoughts — Claude mikir apa</h4>
+    <div class="thoughts">${m.thoughts?esc(m.thoughts):'Provider tidak mengirim thinking block untuk jawaban ini. Langkah tool dan token tetap tercatat di bawah.'}</div>
+    ${steps?`<h4>🪜 Langkah tool</h4><div>${steps}</div>`:''}
+    <h4>⚡ Token terpakai</h4>
+    ${u?`<div class="token-grid">
+      <span class="token-stat"><b>${fmt(u.input)}</b>input</span>
+      <span class="token-stat"><b>${fmt(u.output)}</b>output</span>
+      <span class="token-stat"><b>${fmt(u.cacheRead)}</b>cache baca</span>
+      <span class="token-stat"><b>${fmt(u.cacheCreate)}</b>cache buat</span>
+      <span class="token-stat"><b>${fmt(u.total)}</b>total</span>
+    </div>`:'<div class="thoughts">Usage token belum dilaporkan provider untuk jawaban ini.</div>'}
+    <div class="session-meta">${esc(m.model||'')} ${m.durationMs?'· '+(m.durationMs/1000).toFixed(1).replace('.',',')+' detik':''} ${m.cost?'· $'+Number(m.cost).toFixed(4):''}</div>
+  </div>`;
+}
+function assistantBubble(m,streamingNow){
+  const u=m.usage;
+  const wrap=document.createElement('div');wrap.className='msg bubble-wrap';
+  wrap.innerHTML=`
+    <div class="assistant-head"><span class="avatar" aria-hidden="true">D</span><span>Claude Code</span>
+      <span class="session-meta">${esc(m.model||(status&&status.model)||'')}</span>
+      ${u?`<span class="status-chip token-chip">⚡ ${fmt(u.total)} token</span>`:''}
+      <span class="spacer"></span>
+      <button type="button" class="tri-btn" aria-expanded="false" aria-label="Tampilkan thoughts dan detail token jawaban ini" title="Thoughts & token">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 16 5 8h14z"/></svg>
+      </button>
+    </div>
+    <div class="assistant-text ${streamingNow?'cursor':''}"></div>
+    <div class="tool-cards" style="display:flex;flex-direction:column;gap:10px"></div>
+    ${metaPanel(m)}`;
+  wrap.querySelector('.assistant-text').textContent=m.text||'';
+  wrap.querySelector('.tool-cards').innerHTML=(m.tools||[]).map(toolCard).join('');
+  const btn=wrap.querySelector('.tri-btn'),panel=wrap.querySelector('.meta-panel');
+  btn.onclick=()=>{const open=panel.hidden;panel.hidden=!open;
+    btn.setAttribute('aria-expanded',String(open));
+    btn.setAttribute('aria-label',(open?'Sembunyikan':'Tampilkan')+' thoughts dan detail token jawaban ini');};
+  return wrap;
+}
+function renderMessages(){
+  const box=$('messages');box.innerHTML='';
+  $('greeting').classList.toggle('hidden',messages.length>0);
+  for(const m of messages){
+    if(m.role==='user'){
+      const d=document.createElement('div');d.className='msg user';
+      d.innerHTML=`<div class="user-bubble"><div class="user-text"></div>
+        ${m.attachments&&m.attachments.length?`<div class="session-meta">📎 ${esc(m.attachments.join(', '))}</div>`:''}</div>`;
+      d.querySelector('.user-text').textContent=m.text;box.appendChild(d);
+    }else box.appendChild(assistantBubble(m,false));
+  }
+  $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
+}
+$('chipRow').innerHTML=SUGGESTIONS.map(s=>`<button type="button" class="suggest-chip">${esc(s)}</button>`).join('');
+document.querySelectorAll('.suggest-chip').forEach(c=>c.onclick=()=>{$('prompt').value=c.textContent;$('prompt').focus();});
+function toggleSidebar(force){
+  const sb=$('sidebar');const open=force!==undefined?force:sb.classList.contains('closed');
+  sb.classList.toggle('closed',!open);
+  $('sidebarScrim').classList.toggle('hidden',!(open&&innerWidth<=820));
+  $('btnSidebar').setAttribute('aria-label',open?'Ciutkan sidebar':'Buka sidebar');
+}
+$('btnSidebar').onclick=()=>toggleSidebar();
+$('sidebarScrim').onclick=()=>toggleSidebar(false);
+if(innerWidth<=820)toggleSidebar(false);
+$('btnNewToggle').onclick=()=>{const f=$('newForm');f.classList.toggle('hidden');
+  $('btnNewToggle').setAttribute('aria-expanded',String(!f.classList.contains('hidden')));};
+$('newForm').onsubmit=async e=>{e.preventDefault();
+  const r=await api('/api/sessions',{method:'POST',body:JSON.stringify({
+    title:$('newTitle').value.trim()||'Sesi baru',project:$('newProject').value.trim()||'workspace'})});
+  activeId=r.session.id;$('newForm').classList.add('hidden');await loadSessions();};
+function showView(v){
+  $('chatView').classList.toggle('hidden',v!=='chat');
+  $('backendView').classList.toggle('hidden',v!=='backend');
+  $('tabChat').setAttribute('aria-pressed',v==='chat');
+  $('tabBackend').setAttribute('aria-pressed',v==='backend');
+}
+$('tabChat').onclick=()=>showView('chat');$('tabBackend').onclick=()=>showView('backend');
+function openSettings(open){$('settingsModal').classList.toggle('hidden',!open);
+  $('settingsScrim').classList.toggle('hidden',!open);}
+$('btnSettings').onclick=()=>openSettings(true);$('btnSettingsSide').onclick=()=>openSettings(true);
+$('btnSettingsClose').onclick=()=>openSettings(false);$('settingsScrim').onclick=()=>openSettings(false);
 function syncProvider(){
-  const v=providers[$('provider').value]||{};
+  const v=(status.providers||{})[$('providerSelect').value]||{};
   $('providerNote').textContent=v.note||'';
-  $('model').placeholder=v.defaultModel?('default '+v.defaultModel):'mis. claude-sonnet-4-5';
-  if(v.defaultModel&&!$('model').value)$('model').value=v.defaultModel;
-  $('baseUrl').placeholder=v.baseUrl||'https://...';
-  const dl=$('modelList');dl.innerHTML='';
-  for(const m of v.models||[]){const o=document.createElement('option');o.value=m;dl.appendChild(o)}
+  $('modelList').innerHTML=(v.models||[]).map(m=>`<option value="${esc(m)}">`).join('');
+  if(v.defaultModel&&!$('modelInput').value)$('modelInput').value=v.defaultModel;
+  $('baseUrlInput').placeholder=v.baseUrl||'https://...';
 }
-$('provider').onchange=syncProvider;
-async function refresh(){
-  const s=await api('/api/status'); ownerSetup=s.ownerSetup;
-  providers=s.providers||{};
-  $('status').textContent=s.byokSet?('BYOK: '+(s.providerLabel||s.provider)+(s.model?' · '+s.model:'')):'API key belum diisi';
-  $('keyState').textContent=s.byokSet?'':'Status jujur tahap 1: backend + auth siap, coding live menunggu API key kamu di Pengaturan.';
-  $('auth').classList.toggle('hidden',s.loggedIn);
-  $('btnLogout').classList.toggle('hidden',!s.loggedIn);
-  $('authTitle').textContent=s.ownerSetup?'Login pemilik':'Buat akun pemilik pertama';
-  $('btnAuth').textContent=s.ownerSetup?'Masuk':'Buat akun pemilik';
-  const sel=$('provider'); sel.innerHTML='';
-  for(const[k,v]of Object.entries(s.providers)){const o=document.createElement('option');o.value=k;o.textContent=v.label;sel.appendChild(o)}
-  sel.value=s.provider||'keybit'; syncProvider();
-  if(s.loggedIn&&!sessionId){const r=await api('/api/sessions',{method:'POST',body:JSON.stringify({title:'Sesi pertama'})});sessionId=r.session.id}
+$('providerSelect').onchange=syncProvider;
+$('btnByokSave').onclick=async()=>{try{
+  await api('/api/byok',{method:'POST',body:JSON.stringify({provider:$('providerSelect').value,
+    model:$('modelInput').value,baseUrl:$('baseUrlInput').value,apiKey:$('apiKeyInput').value})});
+  $('apiKeyInput').value='';$('byokMsg').textContent='Tersimpan terenkripsi di server.';
+  await refresh();}catch(e){$('byokMsg').textContent=e.message}};
+$('btnByokDel').onclick=async()=>{await api('/api/byok',{method:'DELETE'});await refresh();};
+$('modelSelect').onchange=async()=>{try{
+  await api('/api/byok',{method:'POST',body:JSON.stringify({provider:status.provider||'keybit',
+    model:$('modelSelect').value,baseUrl:status.baseUrl||'',apiKey:''})});
+  await refresh();}catch(e){notice(e.message)}};
+$('btnAttach').onclick=()=>$('fileInput').click();
+$('fileInput').onchange=async e=>{
+  for(const f of Array.from(e.target.files||[]).slice(0,8)){
+    const buf=await f.arrayBuffer();let bin='';const bytes=new Uint8Array(buf);
+    for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    const r=await api('/api/sessions/'+activeId+'/upload',{method:'POST',
+      body:JSON.stringify({name:f.name,dataBase64:btoa(bin)})});
+    attachments.push(r.path);
+  }
+  e.target.value='';renderAttachments();
+};
+function renderAttachments(){
+  $('attachRow').innerHTML=attachments.map((a,i)=>`<span class="attach-chip">🗎 ${esc(a)}
+    <button type="button" data-i="${i}" aria-label="Hapus lampiran ${esc(a)}">✕</button></span>`).join('');
+  document.querySelectorAll('#attachRow button').forEach(b=>b.onclick=()=>{
+    attachments.splice(Number(b.dataset.i),1);renderAttachments();});
 }
-$('btnAuth').onclick=async()=>{try{
-  const payload=JSON.stringify({username:$('username').value,password:$('password').value});
-  if(!ownerSetup)await api('/api/setup',{method:'POST',body:payload});
-  await api('/api/login',{method:'POST',body:payload}); await refresh();
-}catch(e){$('authErr').textContent=e.message}};
-$('btnLogout').onclick=async()=>{await api('/api/logout',{method:'POST'});sessionId=null;refresh()};
-$('btnSettings').onclick=()=>$('settings').classList.toggle('hidden');
-$('btnByok').onclick=async()=>{try{
-  await api('/api/byok',{method:'POST',body:JSON.stringify({provider:$('provider').value,model:$('model').value,baseUrl:$('baseUrl').value,apiKey:$('apiKey').value})});
-  $('apiKey').value='';$('byokMsg').textContent='Key tersimpan terenkripsi di server.';refresh();
-}catch(e){$('byokMsg').textContent=e.message}};
-$('btnByokDel').onclick=async()=>{await api('/api/byok',{method:'DELETE'});refresh()};
-function addMsg(who,text,cls=''){const d=document.createElement('div');d.className='msg '+cls;
-  d.innerHTML='<div class="who"></div><div></div>';d.children[0].textContent=who;d.children[1].textContent=text;
-  $('chat').appendChild(d);window.scrollTo(0,document.body.scrollHeight);return d.children[1]}
-$('composer').onsubmit=async e=>{e.preventDefault();
-  const prompt=$('prompt').value.trim(); if(!prompt)return;
-  if(!sessionId){addMsg('Sistem','Login pemilik dulu.');return}
-  $('prompt').value='';$('hello').classList.add('hidden');
-  addMsg('Kamu',prompt,'user'); const out=addMsg('Claude Code','');
+let drawerTab='files';
+const TABS=[['files','File'],['terminal','Terminal'],['git','Git'],['preview','Preview']];
+$('drawerTabs').innerHTML=TABS.map(([id,label])=>`<button type="button" class="tab-btn" data-tab="${id}" aria-pressed="${id===drawerTab}">${label}</button>`).join('');
+document.querySelectorAll('#drawerTabs .tab-btn').forEach(b=>b.onclick=()=>{drawerTab=b.dataset.tab;renderDrawer();});
+function openDrawer(open){$('drawer').classList.toggle('hidden',!open);
+  $('drawerScrim').classList.toggle('hidden',!open);if(open)renderDrawer();}
+$('btnDrawer').onclick=()=>openDrawer(true);
+$('btnDrawerClose').onclick=()=>openDrawer(false);$('drawerScrim').onclick=()=>openDrawer(false);
+async function renderDrawer(){
+  document.querySelectorAll('#drawerTabs .tab-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===drawerTab));
+  const body=$('drawerBody');
+  if(!activeId){body.innerHTML='<p style="color:var(--dim)">Buat sesi dulu.</p>';return}
   try{
-    const r=await fetch('/api/sessions/'+sessionId+'/prompt',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({prompt,mode:$('mode').value})});
-    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||r.status)}
+    if(drawerTab==='files'){
+      const r=await api('/api/sessions/'+activeId+'/files');
+      body.innerHTML='<p style="color:var(--dim);line-height:1.6;margin-top:0">File workspace sesi di server, dibatasi root workspace-nya. Klik file untuk melihat isi.</p>'+
+        (r.files.length?r.files.map(f=>f.dir
+          ?`<div class="file-row">🗂 ${esc(f.name)}</div>`
+          :`<button type="button" class="file-row file-btn" data-path="${esc(f.name)}">🗎 ${esc(f.name)}<span class="dim">${fmt(f.size)} B</span></button>`).join('')
+          :'<p style="color:var(--dim)">Workspace masih kosong. Minta Claude membuat file lewat chat.</p>')+
+        '<div id="fileView"></div>';
+      document.querySelectorAll('.file-btn').forEach(b=>b.onclick=async()=>{
+        const d=await api('/api/sessions/'+activeId+'/file?path='+encodeURIComponent(b.dataset.path));
+        $('fileView').innerHTML=`<section class="block-card" style="margin-top:12px"><div class="block-head">🗎 ${esc(d.path)}</div><pre class="block-body">${esc(d.text)}</pre></section>`;});
+    }else if(drawerTab==='terminal'){
+      body.innerHTML=`<section class="block-card terminal"><div class="block-head">⌨ Terminal mini · workspace sesi</div>
+        <pre class="block-body" id="termOut">$ pwd\n(workspace sesi ${esc(activeId)})</pre></section>
+        <form class="term-input" id="termForm"><input id="termCmd" placeholder="mis. ls -la" aria-label="Perintah terminal">
+        <button type="submit" class="btn primary">Jalankan</button></form>
+        <p style="color:var(--dim);font-size:13px;line-height:1.6">Satu perintah sekali jalan di folder workspace, timeout 30 detik, perintah destruktif ditolak.</p>`;
+      $('termForm').onsubmit=async e=>{e.preventDefault();const cmd=$('termCmd').value.trim();if(!cmd)return;
+        $('termOut').textContent+='\n$ '+cmd+'\n…';
+        try{const r=await api('/api/sessions/'+activeId+'/terminal',{method:'POST',body:JSON.stringify({command:cmd})});
+          $('termOut').textContent=$('termOut').textContent.replace(/\n…$/,'')+'\n'+(r.stdout||'')+(r.stderr?'\n'+r.stderr:'')+'\n[exit '+r.code+']';
+        }catch(err){$('termOut').textContent+='\n'+err.message}
+        $('termCmd').value='';};
+    }else if(drawerTab==='git'){
+      const r=await api('/api/sessions/'+activeId+'/git');
+      body.innerHTML=`<p style="color:var(--dim);line-height:1.6;margin-top:0">Status git workspace. Push ke remote selalu lewat approval di chat.</p>
+        <section class="block-card"><div class="block-head">⑂ Git workspace</div>
+        <pre class="block-body">${esc(r.status||'')}${r.diffStat?'\n\n'+esc(r.diffStat):''}${r.log?'\n\ncommit terakhir:\n'+esc(r.log):''}</pre></section>`;
+    }else{
+      body.innerHTML=`<p style="color:var(--dim);line-height:1.6;margin-top:0">Preview file HTML workspace lewat URL terauth pemilik, path dibatasi root sesi.</p>
+        <div class="warn-banner">Buka <code class="inline">/preview/${esc(activeId)}/index.html</code> sesudah Claude membuat index.html di workspace sesi ini.</div>
+        <p style="margin-top:14px"><a class="btn primary" style="text-decoration:none" href="/preview/${esc(activeId)}/index.html" target="_blank" rel="noopener">Buka preview index.html</a></p>`;
+    }
+  }catch(e){body.innerHTML='<p style="color:var(--hot)">'+esc(e.message)+'</p>'}
+}
+async function sendPrompt(prompt,approved){
+  notice('');
+  messages.push({role:'user',text:prompt,attachments:[...attachments]});
+  const draft={role:'assistant',text:'',thoughts:'',tools:[],usage:null,model:status.model};
+  messages.push(draft);renderMessages();
+  const bubble=$('messages').lastElementChild;
+  const textEl=bubble.querySelector('.assistant-text');
+  textEl.classList.add('cursor');
+  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');
+  abortCtl=new AbortController();
+  const started=Date.now();
+  const liveMeta=()=>{
+    const old=bubble.querySelector('.meta-panel');
+    const tmp=document.createElement('div');tmp.innerHTML=metaPanel({...draft,durationMs:Date.now()-started});
+    const fresh=tmp.firstElementChild;fresh.hidden=old.hidden;old.replaceWith(fresh);
+    bubble.querySelector('.tool-cards').innerHTML=draft.tools.map(toolCard).join('');
+    let chip=bubble.querySelector('.token-chip');
+    if(draft.usage&&!chip){chip=document.createElement('span');chip.className='status-chip token-chip';
+      bubble.querySelector('.assistant-head').insertBefore(chip,bubble.querySelector('.spacer'));}
+    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';
+  };
+  try{
+    const r=await fetch('/api/sessions/'+activeId+'/prompt',{method:'POST',
+      headers:{'Content-Type':'application/json'},signal:abortCtl.signal,
+      body:JSON.stringify({prompt,mode,permission,approved:!!approved,attachments})});
+    if(!r.ok){const d=await r.json().catch(()=>({}));
+      if(d.error==='approval_required'){
+        draft.text='';textEl.classList.remove('cursor');
+        const card=document.createElement('section');card.className='block-card approval';
+        card.innerHTML=`<div class="block-head">🛡 Approval perintah destruktif<span class="spacer"></span><span class="session-meta">perlu keputusanmu</span></div>
+          <pre class="block-body">${esc(prompt)}</pre>
+          <div class="approval-actions"><button type="button" class="btn primary">✓ Setujui &amp; jalankan</button>
+          <button type="button" class="btn">✕ Tolak</button></div>`;
+        bubble.appendChild(card);
+        const[ok,no]=card.querySelectorAll('button');
+        ok.onclick=()=>{messages.splice(messages.length-2,2);sendPrompt(prompt,true);};
+        no.onclick=()=>{card.querySelector('.approval-actions').innerHTML='<span class="session-meta">ditolak</span>';};
+        return;
+      }
+      throw new Error(d.detail||d.error||r.status);}
+    attachments=[];renderAttachments();
     const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
     while(true){const{done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
       let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
-        const ev=/event: (\w+)/.exec(chunk)?.[1];const data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}');
-        if(ev==='text')out.textContent+=data.text;
-        if(ev==='tool'){const t=document.createElement('div');t.className='tool';t.textContent='Tool: '+data.name+' '+JSON.stringify(data.input).slice(0,300);out.parentNode.appendChild(t)}
-        if(ev==='stderr'||ev==='error')out.textContent+='\n['+(data.text||data.error)+']';
-        window.scrollTo(0,document.body.scrollHeight)}}
-  }catch(err){out.textContent='Gagal: '+err.message}
-};
-refresh();
+        const ev=/event: (\w+)/.exec(chunk)?.[1];
+        let data={};try{data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}')}catch{}
+        if(ev==='text'){draft.text+=data.text;textEl.textContent=draft.text;}
+        else if(ev==='thought'){draft.thoughts+=data.text;liveMeta();}
+        else if(ev==='tool'){draft.tools.push(data);liveMeta();}
+        else if(ev==='tool_result'){const t=draft.tools.find(x=>x.id===data.id);if(t)t.result=data.text;liveMeta();}
+        else if(ev==='usage'||ev==='result'){if(data.usage)draft.usage=data.usage;liveMeta();}
+        else if(ev==='stderr'||ev==='error'){draft.text+='\n['+(data.text||data.error)+']';textEl.textContent=draft.text;}
+        else if(ev==='done'){if(data.usage)draft.usage=data.usage;
+          draft.durationMs=data.durationMs;draft.model=data.model;liveMeta();
+          if(data.totals)updateTokenChip(data.totals);}
+        $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
+      }}
+  }catch(err){
+    if(err.name==='AbortError'){draft.text+='\n\n— dihentikan —';textEl.textContent=draft.text;}
+    else{draft.text=(draft.text?draft.text+'\n':'')+'Gagal: '+err.message;textEl.textContent=draft.text;}
+  }finally{
+    streaming=false;textEl.classList.remove('cursor');
+    $('btnSend').classList.remove('hidden');$('btnStop').classList.add('hidden');
+    await loadSessions().catch(()=>{});
+  }
+}
+$('btnStop').onclick=()=>{if(abortCtl)abortCtl.abort();};
+$('composer').onsubmit=e=>{e.preventDefault();
+  const prompt=$('prompt').value.trim();if(!prompt||streaming)return;
+  if(!activeId){notice('Buat sesi dulu.');return}
+  $('prompt').value='';sendPrompt(prompt,false);};
+$('prompt').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&innerWidth>820){e.preventDefault();$('composer').requestSubmit();}});
+$('authForm').onsubmit=async e=>{e.preventDefault();try{
+  const payload=JSON.stringify({username:$('username').value,password:$('password').value});
+  if(!status.ownerSetup)await api('/api/setup',{method:'POST',body:payload});
+  await api('/api/login',{method:'POST',body:payload});await refresh();
+}catch(err){$('authErr').textContent=err.message}};
+$('btnLogout').onclick=async()=>{await api('/api/logout',{method:'POST'});activeId=null;await refresh();};
+async function refresh(){
+  status=await api('/api/status');
+  $('authWrap').classList.toggle('hidden',status.loggedIn);
+  $('btnLogout').classList.toggle('hidden',!status.loggedIn);
+  $('authTitle').textContent=status.ownerSetup?'Login pemilik':'Buat akun pemilik pertama';
+  $('btnAuth').textContent=status.ownerSetup?'Masuk':'Buat akun pemilik';
+  $('providerLabel').innerHTML=status.byokSet
+    ?esc(status.providerLabel||status.provider)+'<br>'+esc(status.model||'')+' · izin: '+permission.toUpperCase()
+    :'API key belum diisi';
+  $('keyState').textContent=status.byokSet?'':'API key belum diisi — buka Pengaturan, tempel key sekali, tersimpan terenkripsi.';
+  const sel=$('providerSelect');sel.innerHTML=Object.entries(status.providers)
+    .map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('');
+  sel.value=status.provider||'keybit';
+  $('modelInput').value=status.model||'';syncProvider();
+  const prov=status.providers[status.provider||'keybit']||{};
+  const models=prov.models&&prov.models.length?prov.models:[status.model].filter(Boolean);
+  $('modelSelect').innerHTML=models.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  if(status.model)$('modelSelect').value=status.model;
+  if(status.loggedIn)await loadSessions();
+}
+refresh().catch(e=>notice(e.message));
 </script></body></html>

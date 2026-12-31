@@ -40,15 +40,30 @@ curl -s http://127.0.0.1:3005/health
 
 ## Berikutnya
 
-- DNS `code.diremotin.com` sudah CNAME ke tunnel ham (2026-12-31), tetapi
-  ingress sengaja di-rollback karena publik balas 200 tanpa Cloudflare
-  Access dan first-run setup pemilik belum dibuat. Policy Access
-  `Tasuke Code` (Allow email pemilik, 24 jam) sudah saved dan destination
-  `code.diremotin.com` terisi, tetapi percobaan ingress ulang
-  2026-12-31 20.01 WIB tetap balas 200 app tanpa redirect Access, jadi
-  di-rollback lagi (publik 404, app localhost sehat, API tanpa login 401).
-  Pastikan Access application-nya benar-benar tersimpan aktif (bukan hanya
-  policy), lalu tambah ingress `code.diremotin.com -> http://127.0.0.1:3005`,
-  verifikasi redirect Access, baru Kuma ham+myid.
+- `code.diremotin.com` live aman sejak 2026-12-31 20.03 WIB: ingress
+  tunnel ham ke `127.0.0.1:3005`, Cloudflare Access application aktif
+  (policy `Tasuke Code`, Allow email pemilik, 24 jam), publik tanpa login
+  302 redirect Access, API lokal tanpa login pemilik 401. Kuma ham id 13
+  dan myid id 13 memonitor URL ini 60 detik retry 3 menerima 302,
+  heartbeat Up. Berikutnya Fikham login Access, buat akun pemilik
+  first-run, isi BYOK Keybit model `kb/auto-keybit`, prompt tes Plan/Build.
 - Demo client sandbox terpisah, approval card perintah destruktif,
   file explorer/terminal/git/preview, Kuma ham+myid sesudah publik live.
+
+## Tahap 2 — UI Space 1:1 + thoughts/token (2026-12-31 malam)
+
+- Tampilan port 1:1 dari Space `claude-code-diremotin`: sidebar sesi/proyek
+  ciut, sapaan + chip saran, composer melayang (lampiran nyata ke
+  `uploads/`, Plan/Build, pilihan model provider, kirim/stop), kartu
+  tool/diff, approval card destruktif, drawer workspace File/Terminal/Git/
+  Preview nyata, modal Pengaturan BYOK + mode izin Ask/Auto/Bypass,
+  tiga tema tersimpan, panel Backend.
+- Streaming parse stream-json: teks, thinking/thoughts, tool_use/
+  tool_result, usage input/output/cache per jawaban + total sesi.
+  Indikator token di chip header dan bubble; tombol segitiga ▾ per bubble
+  membuka panel thoughts + langkah tool + rincian token + durasi/model
+  (default auto-hide, klik reveal, klik lagi hide).
+- stdin Claude ditutup eksplisit (`stdio ignore` = /dev/null), warning
+  stdin dan penanda `unrecognized_model` difilter, error asli tetap tampil.
+- Belum aktif: demo client terpisah, sandbox container per sesi,
+  sisa kuota provider dari API.
