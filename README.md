@@ -87,3 +87,24 @@ curl -s http://127.0.0.1:3005/health
 - Slash commands composer + autocomplete: `/help`, `/clear`,
   `/compact` (ringkasan lokal tanpa memanggil model, token tetap tercatat),
   `/model <nama>`, `/cost`.
+
+## Paket 2 — checkpoint, Git, terminal, sesi, usage (2027-01-01)
+
+- Checkpoint/undo: snapshot ZIP workspace otomatis sebelum prompt Build dan
+  sebelum rollback, manual juga bisa; daftar checkpoint, lihat perubahan
+  per file (baru/diubah/dihapus), terima file sekarang atau tolak
+  (pulihkan dari checkpoint), rollback penuh dengan konfirmasi
+  (folder `.git` dipertahankan).
+- Git lengkap: init, add semua, commit (add otomatis), buat/pindah
+  branch, log/diff/status, push/pull hanya remote yang sudah
+  terkonfigurasi — UI tidak menerima token/kredensial.
+- Terminal berurutan: cwd persisten (`cd` didukung, terkunci workspace),
+  riwayat perintah, stop proses, dev server background + log,
+  preview port lokal terauth `/port-preview/<port>/` (port app ditolak).
+- Sesi: rename, cari judul/proyek, duplikat (pesan + file workspace),
+  arsip/tampilkan arsip, ekspor chat Markdown.
+- Usage: token per hari/model/sesi dari usage lokal provider, peringatan
+  boros di atas 100 ribu token. Sisa kuota Keybit tidak ditampilkan
+  karena API resmi kuota per key belum terverifikasi.
+- Lampiran: pratinjau thumbnail gambar di composer, tempel screenshot
+  (paste) langsung jadi lampiran.

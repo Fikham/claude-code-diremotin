@@ -25,7 +25,7 @@ function loadDb() {
 }
 function saveDb(db) { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), { mode: 0o600 }); }
 let db = loadDb();
-for (const s of db.sessions || []) { s.messages = s.messages || []; s.project = s.project || 'workspace'; }
+for (const s of db.sessions || []) { s.messages = s.messages || []; s.project = s.project || 'workspace'; s.archived = !!s.archived; s.checkpoints = s.checkpoints || []; }
 
 function audit(event, detail) {
   db.audit.push({ t: new Date().toISOString(), event, detail: String(detail || '').slice(0, 300) });
@@ -281,6 +281,69 @@ function listPlugins() {
   return out;
 }
 
+
+// ---------- Paket 2: checkpoint, usage, terminal state ----------
+const CP_DIR = path.join(DATA, 'checkpoints');
+fs.mkdirSync(CP_DIR, { recursive: true });
+function createCheckpoint(sess, label) {
+  fs.mkdirSync(wsDir(sess.id), { recursive: true });
+  const entries = collectWorkspace(wsDir(sess.id));
+  const id = Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+  const dir = path.join(CP_DIR, sess.id); fs.mkdirSync(dir, { recursive: true });
+  const zip = zipCreate(entries);
+  fs.writeFileSync(path.join(dir, id + '.zip'), zip);
+  const cp = { id, label: label || 'Checkpoint', t: new Date().toISOString(), files: entries.length, bytes: zip.length,
+    names: entries.map(e => e.name) };
+  sess.checkpoints = sess.checkpoints || [];
+  sess.checkpoints.unshift(cp);
+  sess.checkpoints = sess.checkpoints.slice(0, 30);
+  saveDb(db); audit('checkpoint_create', sess.id + ' ' + id);
+  return cp;
+}
+function readCheckpoint(sess, cpId) {
+  const cp = (sess.checkpoints || []).find(c => c.id === cpId);
+  if (!cp) return null;
+  const fp = path.join(CP_DIR, sess.id, cpId + '.zip');
+  if (!fs.existsSync(fp)) return null;
+  return { cp, entries: zipParse(fs.readFileSync(fp)) };
+}
+function usageReport() {
+  const byDay = {}, byModel = {}, bySession = [];
+  let grand = 0;
+  for (const sess of db.sessions || []) {
+    const t = sessionTotals(sess); grand += t.total;
+    bySession.push({ id: sess.id, title: sess.title, project: sess.project, archived: !!sess.archived, totals: t });
+    for (const m of sess.messages || []) {
+      if (!m.usage) continue;
+      const day = String(m.t || '').slice(0, 10) || 'tanpa-tanggal';
+      const model = m.model || 'tidak diketahui';
+      byDay[day] = (byDay[day] || 0) + m.usage.total;
+      byModel[model] = (byModel[model] || 0) + m.usage.total;
+    }
+    if (sess.compactedTotals && sess.compactedTotals.total) {
+      byDay['sebelum-compact'] = (byDay['sebelum-compact'] || 0) + sess.compactedTotals.total;
+    }
+  }
+  return { grand, byDay, byModel, bySession: bySession.sort((a,b)=>b.totals.total-a.totals.total),
+    warning: grand >= 100000 ? 'Pemakaian total sudah di atas 100 ribu token. Sesi baru dan prompt ringkas membantu hemat.' : null,
+    quotaNote: 'Sisa kuota Keybit tidak ditampilkan karena API resmi kuota per key belum terverifikasi; angka di sini dari usage lokal yang dilaporkan provider per jawaban.' };
+}
+const termState = new Map(); // sessionId -> {cwd, history:[], log:'', child, devChild, devLog, devCmd}
+function getTerm(id) {
+  if (!termState.has(id)) termState.set(id, { cwd: '', history: [], log: '', child: null, devChild: null, devLog: '', devCmd: '' });
+  return termState.get(id);
+}
+function copyWorkspace(srcId, dstId) {
+  const entries = collectWorkspace(wsDir(srcId));
+  for (const e of entries) {
+    const fp = safeWsPath(dstId, e.name);
+    if (!fp) continue;
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, e.data);
+  }
+  return entries.length;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -337,6 +400,19 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ ok: true }));
   }
 
+  const mPort = /^\/port-preview\/(\d{2,5})(\/.*)?$/.exec(p);
+  if (mPort) {
+    if (!sessionUser(req)) return json(res, 401, { error: 'Login pemilik dulu.' });
+    const port = Number(mPort[1]);
+    if (port < 1024 || port === Number(PORT)) { res.writeHead(400); return res.end('Port tidak diizinkan.'); }
+    const targetPath = mPort[2] || '/';
+    const proxyReq = http.request({ host: '127.0.0.1', port, path: targetPath + (url.search || ''), method: req.method, timeout: 10000 }, (pr) => {
+      res.writeHead(pr.statusCode || 502, pr.headers); pr.pipe(res);
+    });
+    proxyReq.on('error', () => { if (!res.headersSent) { res.writeHead(502, {'Content-Type':'text/plain; charset=utf-8'}); } res.end('Dev server di port ' + port + ' tidak merespons. Jalankan dulu dari tab Terminal.'); });
+    req.pipe(proxyReq);
+    return;
+  }
   // Preview file workspace (auth pemilik, path dibatasi root sesi)
   const mPrev = /^\/preview\/([a-f0-9]+)\/(.*)$/.exec(p);
   if (mPrev) {
@@ -376,7 +452,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/sessions' && req.method === 'GET') {
       return json(res, 200, { sessions: db.sessions.map((s) => ({
-        id: s.id, title: s.title, project: s.project || 'workspace', createdAt: s.createdAt,
+        id: s.id, title: s.title, project: s.project || 'workspace', createdAt: s.createdAt, archived: !!s.archived,
         totals: sessionTotals(s), messageCount: (s.messages || []).length,
       })) });
     }
@@ -393,12 +469,116 @@ const server = http.createServer(async (req, res) => {
     if (mSess && req.method === 'GET') {
       const s = db.sessions.find((x) => x.id === mSess[1]);
       if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
-      return json(res, 200, { session: { id: s.id, title: s.title, project: s.project, createdAt: s.createdAt, totals: sessionTotals(s) }, messages: s.messages });
+      return json(res, 200, { session: { id: s.id, title: s.title, project: s.project, createdAt: s.createdAt, archived: !!s.archived, totals: sessionTotals(s) }, messages: s.messages });
     }
     if (mSess && req.method === 'DELETE') {
       db.sessions = db.sessions.filter((x) => x.id !== mSess[1]);
       saveDb(db); audit('session_delete', mSess[1]);
       return json(res, 200, { ok: true });
+    }
+
+    if (mSess && req.method === 'PATCH') {
+      const s = db.sessions.find((x) => x.id === mSess[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      const { title, project, archived } = await body(req);
+      if (title !== undefined) { if (!String(title).trim()) return json(res, 400, { error: 'Judul kosong.' }); s.title = String(title).trim().slice(0,120); }
+      if (project !== undefined) s.project = String(project).trim().slice(0,80) || 'workspace';
+      if (archived !== undefined) s.archived = !!archived;
+      saveDb(db); audit('session_update', s.id);
+      return json(res, 200, { ok: true, session: { id:s.id, title:s.title, project:s.project, archived:!!s.archived } });
+    }
+    const mDup = /^\/api\/sessions\/([a-f0-9]+)\/(duplicate|export-md)$/.exec(p);
+    if (mDup) {
+      const s = db.sessions.find((x) => x.id === mDup[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      if (mDup[2] === 'duplicate' && req.method === 'POST') {
+        const id = crypto.randomBytes(6).toString('hex');
+        fs.mkdirSync(wsDir(id), { recursive: true });
+        const n = copyWorkspace(s.id, id);
+        const copy = { id, title: s.title + ' (salinan)', project: s.project, createdAt: new Date().toISOString(),
+          archived: false, checkpoints: [], messages: JSON.parse(JSON.stringify(s.messages || [])),
+          compactedTotals: s.compactedTotals || null };
+        db.sessions.unshift(copy); saveDb(db); audit('session_duplicate', s.id + ' -> ' + id);
+        return json(res, 200, { ok: true, session: { id, title: copy.title, project: copy.project }, files: n });
+      }
+      if (mDup[2] === 'export-md' && req.method === 'GET') {
+        const t = sessionTotals(s);
+        let md = `# ${s.title}\n\nProyek: ${s.project} · Dibuat: ${s.createdAt} · Token total: ${t.total} (input ${t.input}, output ${t.output}, cache baca ${t.cacheRead}, cache buat ${t.cacheCreate})\n`;
+        for (const m of s.messages || []) {
+          md += `\n## ${m.role === 'user' ? 'Fikham' : 'Claude Code'}${m.t ? ' · ' + m.t : ''}\n\n${m.text || ''}\n`;
+          if (m.attachments && m.attachments.length) md += `\nLampiran: ${m.attachments.join(', ')}\n`;
+          if (m.thoughts) md += `\n<details><summary>Thoughts</summary>\n\n${m.thoughts}\n\n</details>\n`;
+          if (m.tools && m.tools.length) md += `\nLangkah tool: ${m.tools.map(x=>x.name).join(', ')}\n`;
+          if (m.usage) md += `\nToken: ${m.usage.total} (input ${m.usage.input}, output ${m.usage.output}) · Model: ${m.model || '-'}\n`;
+        }
+        audit('session_export_md', s.id);
+        res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8',
+          'Content-Disposition': `attachment; filename="chat-${s.id}.md"`, 'Cache-Control': 'no-store' });
+        return res.end(md);
+      }
+    }
+    if (p === '/api/usage' && req.method === 'GET') return json(res, 200, usageReport());
+
+    // Checkpoint / undo
+    const mCp = /^\/api\/sessions\/([a-f0-9]+)\/checkpoints(?:\/([a-z0-9]+)(?:\/(rollback|files|reject-file))?)?$/.exec(p);
+    if (mCp) {
+      const s = db.sessions.find((x) => x.id === mCp[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      fs.mkdirSync(wsDir(s.id), { recursive: true });
+      if (!mCp[2] && req.method === 'GET')
+        return json(res, 200, { checkpoints: (s.checkpoints || []).map(c => ({ id:c.id, label:c.label, t:c.t, files:c.files, bytes:c.bytes })) });
+      if (!mCp[2] && req.method === 'POST') {
+        const { label } = await body(req);
+        const cp = createCheckpoint(s, label || 'Checkpoint manual');
+        return json(res, 200, { ok: true, checkpoint: { id:cp.id, label:cp.label, t:cp.t, files:cp.files, bytes:cp.bytes } });
+      }
+      if (mCp[2] && !mCp[3] && req.method === 'DELETE') {
+        s.checkpoints = (s.checkpoints || []).filter(c => c.id !== mCp[2]);
+        try { fs.rmSync(path.join(CP_DIR, s.id, mCp[2] + '.zip')); } catch {}
+        saveDb(db); audit('checkpoint_delete', s.id + ' ' + mCp[2]);
+        return json(res, 200, { ok: true });
+      }
+      const got = readCheckpoint(s, mCp[2]);
+      if (!got) return json(res, 404, { error: 'Checkpoint tidak ditemukan.' });
+      if (mCp[3] === 'files' && req.method === 'GET') {
+        const before = new Map(got.entries.map(e => [e.name, e.data]));
+        const now = new Map(collectWorkspace(wsDir(s.id)).map(e => [e.name, e.data]));
+        const changed = [];
+        for (const [name, data] of now) {
+          if (!before.has(name)) changed.push({ path: name, change: 'baru' });
+          else if (!before.get(name).equals(data)) changed.push({ path: name, change: 'diubah' });
+        }
+        for (const name of before.keys()) if (!now.has(name)) changed.push({ path: name, change: 'dihapus' });
+        return json(res, 200, { checkpoint: { id: got.cp.id, label: got.cp.label, t: got.cp.t }, changed });
+      }
+      if (mCp[3] === 'reject-file' && req.method === 'POST') {
+        const { path: rel } = await body(req);
+        const fp = safeWsPath(s.id, rel || '');
+        if (!fp || fp === wsDir(s.id)) return json(res, 400, { error: 'Path tidak valid.' });
+        const orig = got.entries.find(e => e.name === rel);
+        if (orig) { fs.mkdirSync(path.dirname(fp), { recursive: true }); fs.writeFileSync(fp, orig.data); }
+        else if (fs.existsSync(fp)) fs.rmSync(fp, { recursive: true, force: true });
+        audit('checkpoint_reject_file', s.id + ' ' + rel);
+        return json(res, 200, { ok: true, path: rel, restored: !!orig });
+      }
+      if (mCp[3] === 'rollback' && req.method === 'POST') {
+        const { confirm } = await body(req);
+        if (!confirm) return json(res, 400, { error: 'Rollback butuh konfirmasi eksplisit.' });
+        createCheckpoint(s, 'Otomatis sebelum rollback ke ' + got.cp.label);
+        const root = wsDir(s.id);
+        for (const e of fs.readdirSync(root)) {
+          if (e === '.git') continue;
+          fs.rmSync(path.join(root, e), { recursive: true, force: true });
+        }
+        for (const e of got.entries) {
+          const fp = safeWsPath(s.id, e.name);
+          if (!fp) continue;
+          fs.mkdirSync(path.dirname(fp), { recursive: true });
+          fs.writeFileSync(fp, e.data);
+        }
+        audit('checkpoint_rollback', s.id + ' ' + mCp[2]);
+        return json(res, 200, { ok: true, files: got.entries.length });
+      }
     }
 
     // Slash /clear & /compact (nyata, tanpa bakar kuota model)
@@ -587,18 +767,99 @@ const server = http.createServer(async (req, res) => {
       }
       if (mWs[2] === 'git' && req.method === 'GET') {
         const st = await runCmd('git', ['status', '--short', '--branch'], wsDir(s.id));
-        const log = await runCmd('git', ['log', '--oneline', '-5'], wsDir(s.id));
+        const log = await runCmd('git', ['log', '--oneline', '-10'], wsDir(s.id));
         const diff = await runCmd('git', ['diff', '--stat'], wsDir(s.id));
+        const branches = await runCmd('git', ['branch', '--format=%(refname:short)'], wsDir(s.id));
+        const remotes = await runCmd('git', ['remote', '-v'], wsDir(s.id));
         const isRepo = st.code === 0;
-        return json(res, 200, { isRepo, status: isRepo ? st.stdout : 'Workspace sesi ini belum repo git.', log: log.stdout, diffStat: diff.stdout });
+        return json(res, 200, { isRepo, status: isRepo ? st.stdout : 'Workspace sesi ini belum repo git.',
+          log: log.stdout, diffStat: diff.stdout,
+          branches: isRepo ? branches.stdout.split('\n').filter(Boolean) : [],
+          remotes: remotes.stdout.split('\n').filter(l => l.includes('(fetch)')).map(l => l.split(/\s+/)[0]) });
+      }
+      if (mWs[2] === 'git' && req.method === 'POST') {
+        const { action, message, branch } = await body(req);
+        const cwd = wsDir(s.id);
+        const cleanBranch = String(branch || '').trim();
+        if (['branch','checkout'].includes(action) && !/^[A-Za-z0-9._\/\-]+$/.test(cleanBranch))
+          return json(res, 400, { error: 'Nama branch tidak valid.' });
+        let r;
+        if (action === 'init') r = await runCmd('git', ['init'], cwd);
+        else if (action === 'add') r = await runCmd('git', ['add', '-A'], cwd);
+        else if (action === 'commit') {
+          if (!String(message || '').trim()) return json(res, 400, { error: 'Pesan commit wajib.' });
+          await runCmd('git', ['add', '-A'], cwd);
+          r = await runCmd('git', ['-c','user.name=Fikham','-c','user.email=taufikilhamID@gmail.com','commit','-m',String(message).slice(0,200)], cwd, 30000);
+        }
+        else if (action === 'branch') r = await runCmd('git', ['checkout', '-b', cleanBranch], cwd);
+        else if (action === 'checkout') r = await runCmd('git', ['checkout', cleanBranch], cwd);
+        else if (action === 'push' || action === 'pull') {
+          const remotes = await runCmd('git', ['remote'], cwd);
+          const names = remotes.stdout.split('\n').filter(Boolean);
+          if (!names.length) return json(res, 400, { error: 'Belum ada remote git terkonfigurasi. Tambahkan remote dulu lewat terminal/chat dengan kredensial aman; UI tidak menerima token.' });
+          const cur = await runCmd('git', ['branch', '--show-current'], cwd);
+          const br = cur.stdout.trim() || 'main';
+          r = await runCmd('git', [action, names[0], br], cwd, 60000);
+        }
+        else return json(res, 400, { error: 'Aksi git tidak dikenal.' });
+        audit('git_' + action, s.id);
+        return json(res, 200, { ok: r.code === 0, code: r.code, stdout: cleanNoise(r.stdout).slice(0,8000), stderr: cleanNoise(r.stderr).slice(0,4000) });
+      }
+      if (mWs[2] === 'terminal' && req.method === 'GET') {
+        const t = getTerm(s.id);
+        return json(res, 200, { cwd: t.cwd || '.', history: t.history.slice(-50), log: t.log.slice(-20000),
+          running: !!t.child, devRunning: !!t.devChild, devCmd: t.devCmd, devLog: t.devLog.slice(-20000) });
       }
       if (mWs[2] === 'terminal' && req.method === 'POST') {
-        const { command } = await body(req);
+        const { command, action } = await body(req);
+        const t = getTerm(s.id);
+        if (action === 'stop') {
+          if (t.child) t.child.kill('SIGTERM');
+          if (t.devChild) t.devChild.kill('SIGTERM');
+          t.log += '\n[proses dihentikan]\n'; t.devLog += '\n[dev server dihentikan]\n';
+          return json(res, 200, { ok: true });
+        }
         if (!command) return json(res, 400, { error: 'Perintah kosong.' });
-        if (DESTRUCTIVE.test(command)) return json(res, 403, { error: 'Perintah destruktif ditolak di terminal mini.' });
+        if (DESTRUCTIVE.test(command)) return json(res, 403, { error: 'Perintah destruktif ditolak di terminal.' });
         audit('terminal', command.slice(0, 120));
-        const r = await runCmd('/bin/sh', ['-c', command], wsDir(s.id), 30000);
-        return json(res, 200, { code: r.code, stdout: cleanNoise(r.stdout).slice(0, 20000), stderr: cleanNoise(r.stderr).slice(0, 5000) });
+        t.history.push(command); t.history = t.history.slice(-100);
+        if (action === 'dev') {
+          if (t.devChild) return json(res, 409, { error: 'Dev server masih jalan. Stop dulu.' });
+          const cwdAbs = safeWsPath(s.id, t.cwd || '.') || wsDir(s.id);
+          t.devCmd = command; t.devLog = '$ ' + command + '\n';
+          const child = spawn('/bin/sh', ['-c', command], { cwd: cwdAbs, stdio: ['ignore','pipe','pipe'] });
+          t.devChild = child;
+          child.stdout.on('data', c => { t.devLog = (t.devLog + cleanNoise(String(c))).slice(-30000); });
+          child.stderr.on('data', c => { t.devLog = (t.devLog + cleanNoise(String(c))).slice(-30000); });
+          child.on('close', code => { t.devLog += `\n[dev exit ${code}]\n`; if (t.devChild === child) t.devChild = null; });
+          return json(res, 200, { ok: true, devRunning: true, note: 'Dev server jalan di background. Lihat log di tab Terminal, preview lewat /port-preview/<port>/ sesudah login.' });
+        }
+        const cdMatch = /^\s*cd\s+(.+?)\s*$/.exec(command);
+        if (cdMatch) {
+          const target = cdMatch[1].replace(/^['"]|['"]$/g, '');
+          const next = target === '/' || target === '~' ? '' : path.posix.normalize(path.posix.join(t.cwd || '.', target));
+          const abs = safeWsPath(s.id, next === '.' ? '' : next);
+          if (!abs || !fs.existsSync(abs) || !fs.statSync(abs).isDirectory())
+            return json(res, 400, { error: 'Folder tujuan tidak ada / di luar workspace.' });
+          t.cwd = next === '.' ? '' : next;
+          t.log += '$ ' + command + '\n' + (t.cwd || '.') + '\n';
+          return json(res, 200, { code: 0, stdout: (t.cwd || '.') + '\n', stderr: '', cwd: t.cwd || '.' });
+        }
+        const cwdAbs = safeWsPath(s.id, t.cwd || '.') || wsDir(s.id);
+        const r = await new Promise((resolve) => {
+          const child = spawn('/bin/sh', ['-c', command], { cwd: cwdAbs, stdio: ['ignore','pipe','pipe'] });
+          t.child = child;
+          let out = '', err = '';
+          const timer = setTimeout(() => child.kill('SIGTERM'), 30000);
+          child.stdout.on('data', c => out += c);
+          child.stderr.on('data', c => err += c);
+          child.on('close', code => { clearTimeout(timer); if (t.child === child) t.child = null;
+            resolve({ code: code ?? 1, stdout: out, stderr: err }); });
+          child.on('error', e => { clearTimeout(timer); if (t.child === child) t.child = null;
+            resolve({ code: 1, stdout: out, stderr: err + e.message }); });
+        });
+        t.log = (t.log + '$ ' + command + '\n' + cleanNoise(r.stdout) + cleanNoise(r.stderr) + `[exit ${r.code}]\n`).slice(-30000);
+        return json(res, 200, { code: r.code, stdout: cleanNoise(r.stdout).slice(0, 20000), stderr: cleanNoise(r.stderr).slice(0, 5000), cwd: t.cwd || '.' });
       }
       if (mWs[2] === 'upload' && req.method === 'POST') {
         const { name, dataBase64, dir: relDir } = await body(req, 16e6);
@@ -624,6 +885,7 @@ const server = http.createServer(async (req, res) => {
       if (DESTRUCTIVE.test(prompt) && !approved && permission !== 'bypass')
         return json(res, 403, { error: 'approval_required', detail: 'Prompt mengandung perintah destruktif. Setujui lewat approval card untuk menjalankan.' });
 
+      if (mode === 'build') { try { createCheckpoint(s, 'Otomatis sebelum Build: ' + prompt.slice(0, 60)); } catch {} }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
       s.messages.push({ role: 'user', text: prompt, attachments: attachments || [], t: new Date().toISOString() });
