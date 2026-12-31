@@ -9,9 +9,21 @@ streaming SSE dari Claude Code CLI.
 
 - Backend Node stdlib, bind `127.0.0.1:3005` saja (belum publik).
 - Auth pemilik: first-run setup username+password (scrypt), cookie httpOnly.
-- BYOK: provider Anthropic/Adaption/OpenRouter/NVIDIA/custom, key AES-256-GCM
-  di `data/db.json`, master key `data/master.key` (600). Key tidak pernah
-  dikirim balik ke frontend.
+- BYOK: provider Keybit/Anthropic/Adaption/OpenRouter/NVIDIA/custom, key
+  AES-256-GCM di `data/db.json`, master key `data/master.key` (600). Key
+  tidak pernah dikirim balik ke frontend.
+- Keybit (provider utama Fikham): kompatibel OpenAI & Anthropic. Base OpenAI
+  `https://api.keybit.web.id/v1` (`/chat/completions`, `/models`, Bearer),
+  katalog publik tanpa auth `https://api.keybit.web.id/keybit/models`
+  (23 model online saat dicek 2026-12-31). Untuk Claude Code dipakai format
+  Anthropic: `ANTHROPIC_BASE_URL=https://api.keybit.web.id` (root, CLI
+  menambahkan `/v1/messages`), `ANTHROPIC_AUTH_TOKEN=<key kb-…>`, model
+  default `kb/auto-keybit`, model kecil diarahkan ke model yang sama.
+  Pilihan model lain di UI: `kb/deepseek-v4.1-flash`,
+  `kb/deepseek-v4.1-flash-1214`, `kb/nemotron-3.5-lightning`,
+  `kb/sensenova-6.9-flash`, `kb/muse-ember-1.1`, `kb/subq-savant-1.5`,
+  `kb/qwen-3.8-27b`. Key maks 3 IP, reset lewat bot @Keybitwebid_bot.
+  Coding live Keybit baru terbukti sesudah key asli diisi dan prompt tes jalan.
 - Sesi: workspace folder per sesi di `data/workspaces/<id>`, prompt menjalankan
   `claude -p --output-format stream-json`, mode Plan/Build (acceptEdits),
   prompt destruktif ditolak tanpa approval eksplisit.

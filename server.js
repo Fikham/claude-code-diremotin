@@ -55,6 +55,26 @@ function sessionUser(req) {
 }
 
 const PROVIDERS = {
+  keybit: {
+    label: 'Keybit',
+    // Claude Code memakai format Anthropic Messages: ANTHROPIC_BASE_URL
+    // adalah root, CLI menambahkan /v1/messages sendiri. Base OpenAI-nya
+    // https://api.keybit.web.id/v1 (chat/completions + models).
+    baseUrl: 'https://api.keybit.web.id',
+    apiBaseUrl: 'https://api.keybit.web.id/v1',
+    defaultModel: 'kb/auto-keybit',
+    models: [
+      'kb/auto-keybit',
+      'kb/deepseek-v4.1-flash',
+      'kb/deepseek-v4.1-flash-1214',
+      'kb/nemotron-3.5-lightning',
+      'kb/sensenova-6.9-flash',
+      'kb/muse-ember-1.1',
+      'kb/subq-savant-1.5',
+      'kb/qwen-3.8-27b',
+    ],
+    note: 'Keybit kompatibel OpenAI & Anthropic. Untuk Claude Code base URL Anthropic-nya https://api.keybit.web.id, model default kb/auto-keybit (tool call bisa, katalog publik 23 model). Key format kb-…, maks 3 IP, reset IP lewat bot @Keybitwebid_bot.',
+  },
   anthropic: { label: 'Anthropic (Claude)', baseUrl: '' },
   adaption: { label: 'Adaption', baseUrl: 'https://api.adaptionlabs.ai' },
   openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api' },
@@ -95,6 +115,8 @@ const server = http.createServer(async (req, res) => {
       claude: await claudeVersion(),
       ownerSetup: !!db.owner, byokSet: !!db.byok,
       provider: db.byok ? db.byok.provider : null,
+      providerLabel: db.byok && PROVIDERS[db.byok.provider] ? PROVIDERS[db.byok.provider].label : null,
+      model: db.byok ? db.byok.model : null,
     });
   }
 
@@ -103,7 +125,9 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {
       ownerSetup: !!db.owner, loggedIn: !!user,
       byokSet: !!db.byok, provider: db.byok ? db.byok.provider : null,
+      providerLabel: db.byok && PROVIDERS[db.byok.provider] ? PROVIDERS[db.byok.provider].label : null,
       model: db.byok ? db.byok.model : null,
+      baseUrl: db.byok ? db.byok.baseUrl : null,
       providers: PROVIDERS,
     });
   }
@@ -151,9 +175,15 @@ const server = http.createServer(async (req, res) => {
       const { provider, apiKey, model, baseUrl } = await body(req);
       if (!PROVIDERS[provider]) return json(res, 400, { error: 'Provider tidak dikenal.' });
       if (!apiKey || apiKey.length < 8) return json(res, 400, { error: 'API key kosong.' });
+      let cleanBase = (baseUrl || PROVIDERS[provider].baseUrl || '').trim().replace(/\/+$/, '');
+      // Keybit: user sering menempel base OpenAI .../v1; Claude Code butuh
+      // root Anthropic, jadi /v1 di ujung dibuang khusus provider ini.
+      if (provider === 'keybit') cleanBase = cleanBase.replace(/\/v1$/, '') || PROVIDERS.keybit.baseUrl;
       db.byok = {
-        provider, model: model || '', baseUrl: baseUrl || PROVIDERS[provider].baseUrl,
-        key: encryptKey(apiKey), savedAt: new Date().toISOString(),
+        provider,
+        model: (model || '').trim() || PROVIDERS[provider].defaultModel || '',
+        baseUrl: cleanBase,
+        key: encryptKey(apiKey.trim()), savedAt: new Date().toISOString(),
       };
       saveDb(db); audit('byok_saved', provider);
       return json(res, 200, { ok: true, provider, model: db.byok.model });
@@ -195,6 +225,12 @@ const server = http.createServer(async (req, res) => {
       const key = decryptKey(db.byok.key);
       if (db.byok.provider === 'anthropic') env.ANTHROPIC_API_KEY = key;
       else { env.ANTHROPIC_AUTH_TOKEN = key; if (db.byok.baseUrl) env.ANTHROPIC_BASE_URL = db.byok.baseUrl; }
+      // Gateway non-Anthropic tidak kenal model kecil bawaan Claude Code,
+      // arahkan model utama + kecil ke model pilihan pemilik.
+      if (db.byok.provider !== 'anthropic' && db.byok.model) {
+        env.ANTHROPIC_MODEL = db.byok.model;
+        env.ANTHROPIC_SMALL_FAST_MODEL = db.byok.model;
+      }
       const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose'];
       if (db.byok.model) args.push('--model', db.byok.model);
       args.push('--permission-mode', mode === 'plan' ? 'plan' : 'acceptEdits');

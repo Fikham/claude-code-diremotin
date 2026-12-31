@@ -40,8 +40,10 @@ main{flex:1;width:min(860px,100%);margin:0 auto;padding:20px 16px 130px}
 <section id="settings" class="card hidden"><h2>API key sendiri (BYOK)</h2>
 <p style="color:var(--muted)">Key disimpan terenkripsi di server, tidak pernah tampil lagi di frontend. Jangan tempel key di chat.</p>
 <label>Provider</label><select id="provider"></select>
-<label>Model (opsional)</label><input id="model" placeholder="mis. claude-sonnet-4-5 / glm-5.2">
-<label>Base URL (custom, opsional)</label><input id="baseUrl" placeholder="https://...">
+<p id="providerNote" style="color:var(--muted);font-size:13px"></p>
+<label>Model</label><input id="model" list="modelList" placeholder="mis. kb/auto-keybit">
+<datalist id="modelList"></datalist>
+<label>Base URL (opsional, kosongkan untuk bawaan provider)</label><input id="baseUrl" placeholder="https://api.keybit.web.id">
 <label>API key</label><input id="apiKey" type="password" autocomplete="off">
 <p id="byokMsg" class="warn"></p>
 <button class="primary" id="btnByok">Simpan key terenkripsi</button>
@@ -57,14 +59,25 @@ main{flex:1;width:min(860px,100%);margin:0 auto;padding:20px 16px 130px}
 <button class="primary" id="btnSend">Kirim</button></form>
 <script>
 const $=id=>document.getElementById(id);
-let sessionId=null, ownerSetup=false;
+let sessionId=null, ownerSetup=false, providers={};
 const theme=localStorage.getItem('ccd-theme')||'default';
 document.body.dataset.theme=theme; $('theme').value=theme;
 $('theme').onchange=e=>{document.body.dataset.theme=e.target.value;localStorage.setItem('ccd-theme',e.target.value)};
 async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d}
+function syncProvider(){
+  const v=providers[$('provider').value]||{};
+  $('providerNote').textContent=v.note||'';
+  $('model').placeholder=v.defaultModel?('default '+v.defaultModel):'mis. claude-sonnet-4-5';
+  if(v.defaultModel&&!$('model').value)$('model').value=v.defaultModel;
+  $('baseUrl').placeholder=v.baseUrl||'https://...';
+  const dl=$('modelList');dl.innerHTML='';
+  for(const m of v.models||[]){const o=document.createElement('option');o.value=m;dl.appendChild(o)}
+}
+$('provider').onchange=syncProvider;
 async function refresh(){
   const s=await api('/api/status'); ownerSetup=s.ownerSetup;
-  $('status').textContent=s.byokSet?('BYOK: '+s.provider+(s.model?' · '+s.model:'')):'API key belum diisi';
+  providers=s.providers||{};
+  $('status').textContent=s.byokSet?('BYOK: '+(s.providerLabel||s.provider)+(s.model?' · '+s.model:'')):'API key belum diisi';
   $('keyState').textContent=s.byokSet?'':'Status jujur tahap 1: backend + auth siap, coding live menunggu API key kamu di Pengaturan.';
   $('auth').classList.toggle('hidden',s.loggedIn);
   $('btnLogout').classList.toggle('hidden',!s.loggedIn);
@@ -72,6 +85,7 @@ async function refresh(){
   $('btnAuth').textContent=s.ownerSetup?'Masuk':'Buat akun pemilik';
   const sel=$('provider'); sel.innerHTML='';
   for(const[k,v]of Object.entries(s.providers)){const o=document.createElement('option');o.value=k;o.textContent=v.label;sel.appendChild(o)}
+  sel.value=s.provider||'keybit'; syncProvider();
   if(s.loggedIn&&!sessionId){const r=await api('/api/sessions',{method:'POST',body:JSON.stringify({title:'Sesi pertama'})});sessionId=r.session.id}
 }
 $('btnAuth').onclick=async()=>{try{
