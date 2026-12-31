@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Code Diremotin</title>
+<style>
+:root{--bg:#f8f9fc;--panel:#fff;--ink:#1b1e28;--muted:#6b7280;--accent:#4f6df5;--line:#e3e6ef;--radius:18px;--font:system-ui,sans-serif}
+body[data-theme=diremotin]{--bg:#dddffb;--panel:#fff;--ink:#0f1535;--muted:#3c4370;--accent:#e8532e;--line:#0f1535;--radius:14px;--font:Archivo,system-ui,sans-serif}
+body[data-theme=coding]{--bg:#0b0e14;--panel:#11161f;--ink:#d6deeb;--muted:#7f8aa3;--accent:#7ee787;--line:#232b3a;--radius:8px;--font:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);min-height:100dvh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+header b{font-size:17px} .sp{flex:1}
+select,button,input{font:inherit;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 12px}
+button{cursor:pointer} .primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+body[data-theme=diremotin] .primary{box-shadow:3px 3px 0 #0f1535}
+main{flex:1;width:min(860px,100%);margin:0 auto;padding:20px 16px 130px}
+#hello{text-align:center;margin:8vh 0 24px} #hello h1{font-size:clamp(28px,6vw,44px);margin:0 0 8px}
+#hello p{color:var(--muted)}
+.msg{margin:14px 0;padding:14px 16px;border-radius:var(--radius);background:var(--panel);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;line-height:1.55}
+.msg.user{margin-left:12%;border-color:var(--accent)}
+.msg .who{font-size:12px;color:var(--muted);margin-bottom:6px}
+.tool{font-size:13px;color:var(--muted);border-left:3px solid var(--accent);padding:6px 10px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
+#composer{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;width:min(860px,calc(100% - 24px));display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:8px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
+#prompt{flex:1;border:0;outline:0;background:transparent;resize:none;max-height:140px;padding:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:16px 0}
+.card label{display:block;margin:12px 0 4px;font-size:13px;color:var(--muted)}
+.card input,.card select{width:100%}
+.warn{color:var(--accent);font-size:13px}
+.hidden{display:none}
+</style></head><body>
+<header><b>Claude Code Diremotin</b><span id="status" style="color:var(--muted);font-size:13px"></span><div class="sp"></div>
+<select id="theme" aria-label="Tema"><option value="default">Default</option><option value="diremotin">Diremotin</option><option value="coding">Coding Serius</option></select>
+<button id="btnSettings">Pengaturan</button><button id="btnLogout" class="hidden">Keluar</button></header>
+<main>
+<section id="auth" class="card hidden"><h2 id="authTitle">Login pemilik</h2>
+<label>Username</label><input id="username" autocomplete="username">
+<label>Password</label><input id="password" type="password" autocomplete="current-password">
+<p id="authErr" class="warn"></p><button class="primary" id="btnAuth" style="width:100%">Masuk</button></section>
+
+<section id="settings" class="card hidden"><h2>API key sendiri (BYOK)</h2>
+<p style="color:var(--muted)">Key disimpan terenkripsi di server, tidak pernah tampil lagi di frontend. Jangan tempel key di chat.</p>
+<label>Provider</label><select id="provider"></select>
+<label>Model (opsional)</label><input id="model" placeholder="mis. claude-sonnet-4-5 / glm-5.2">
+<label>Base URL (custom, opsional)</label><input id="baseUrl" placeholder="https://...">
+<label>API key</label><input id="apiKey" type="password" autocomplete="off">
+<p id="byokMsg" class="warn"></p>
+<button class="primary" id="btnByok">Simpan key terenkripsi</button>
+<button id="btnByokDel">Hapus key</button></section>
+
+<div id="hello"><h1>Halo, ada yang bisa dibantu?</h1>
+<p>Claude Code pribadi di server Diremotin. Bebas coding dengan API key sendiri.</p>
+<p id="keyState" class="warn"></p></div>
+<div id="chat"></div>
+</main>
+<form id="composer"><select id="mode" aria-label="Mode"><option value="build">Build</option><option value="plan">Plan</option></select>
+<textarea id="prompt" rows="1" placeholder="Minta Claude Code bikin / perbaiki sesuatu..."></textarea>
+<button class="primary" id="btnSend">Kirim</button></form>
+<script>
+const $=id=>document.getElementById(id);
+let sessionId=null, ownerSetup=false;
+const theme=localStorage.getItem('ccd-theme')||'default';
+document.body.dataset.theme=theme; $('theme').value=theme;
+$('theme').onchange=e=>{document.body.dataset.theme=e.target.value;localStorage.setItem('ccd-theme',e.target.value)};
+async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d}
+async function refresh(){
+  const s=await api('/api/status'); ownerSetup=s.ownerSetup;
+  $('status').textContent=s.byokSet?('BYOK: '+s.provider+(s.model?' · '+s.model:'')):'API key belum diisi';
+  $('keyState').textContent=s.byokSet?'':'Status jujur tahap 1: backend + auth siap, coding live menunggu API key kamu di Pengaturan.';
+  $('auth').classList.toggle('hidden',s.loggedIn);
+  $('btnLogout').classList.toggle('hidden',!s.loggedIn);
+  $('authTitle').textContent=s.ownerSetup?'Login pemilik':'Buat akun pemilik pertama';
+  $('btnAuth').textContent=s.ownerSetup?'Masuk':'Buat akun pemilik';
+  const sel=$('provider'); sel.innerHTML='';
+  for(const[k,v]of Object.entries(s.providers)){const o=document.createElement('option');o.value=k;o.textContent=v.label;sel.appendChild(o)}
+  if(s.loggedIn&&!sessionId){const r=await api('/api/sessions',{method:'POST',body:JSON.stringify({title:'Sesi pertama'})});sessionId=r.session.id}
+}
+$('btnAuth').onclick=async()=>{try{
+  const payload=JSON.stringify({username:$('username').value,password:$('password').value});
+  if(!ownerSetup)await api('/api/setup',{method:'POST',body:payload});
+  await api('/api/login',{method:'POST',body:payload}); await refresh();
+}catch(e){$('authErr').textContent=e.message}};
+$('btnLogout').onclick=async()=>{await api('/api/logout',{method:'POST'});sessionId=null;refresh()};
+$('btnSettings').onclick=()=>$('settings').classList.toggle('hidden');
+$('btnByok').onclick=async()=>{try{
+  await api('/api/byok',{method:'POST',body:JSON.stringify({provider:$('provider').value,model:$('model').value,baseUrl:$('baseUrl').value,apiKey:$('apiKey').value})});
+  $('apiKey').value='';$('byokMsg').textContent='Key tersimpan terenkripsi di server.';refresh();
+}catch(e){$('byokMsg').textContent=e.message}};
+$('btnByokDel').onclick=async()=>{await api('/api/byok',{method:'DELETE'});refresh()};
+function addMsg(who,text,cls=''){const d=document.createElement('div');d.className='msg '+cls;
+  d.innerHTML='<div class="who"></div><div></div>';d.children[0].textContent=who;d.children[1].textContent=text;
+  $('chat').appendChild(d);window.scrollTo(0,document.body.scrollHeight);return d.children[1]}
+$('composer').onsubmit=async e=>{e.preventDefault();
+  const prompt=$('prompt').value.trim(); if(!prompt)return;
+  if(!sessionId){addMsg('Sistem','Login pemilik dulu.');return}
+  $('prompt').value='';$('hello').classList.add('hidden');
+  addMsg('Kamu',prompt,'user'); const out=addMsg('Claude Code','');
+  try{
+    const r=await fetch('/api/sessions/'+sessionId+'/prompt',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({prompt,mode:$('mode').value})});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||r.status)}
+    const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+    while(true){const{done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
+      let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
+        const ev=/event: (\w+)/.exec(chunk)?.[1];const data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}');
+        if(ev==='text')out.textContent+=data.text;
+        if(ev==='tool'){const t=document.createElement('div');t.className='tool';t.textContent='Tool: '+data.name+' '+JSON.stringify(data.input).slice(0,300);out.parentNode.appendChild(t)}
+        if(ev==='stderr'||ev==='error')out.textContent+='\n['+(data.text||data.error)+']';
+        window.scrollTo(0,document.body.scrollHeight)}}
+  }catch(err){out.textContent='Gagal: '+err.message}
+};
+refresh();
+</script></body></html>

@@ -1,0 +1,22 @@
+services:
+  claude-code-diremotin:
+    image: node:22-slim
+    container_name: claude-code-diremotin
+    restart: unless-stopped
+    working_dir: /app
+    command: node server.js
+    environment:
+      PORT: "3005"
+      DATA_DIR: /data
+      CLAUDE_BIN: /opt/claude/versions/2.1.358
+      HOME: /data/home
+    ports:
+      - "127.0.0.1:3005:3005"
+    volumes:
+      - ./server.js:/app/server.js:ro
+      - ./public:/app/public:ro
+      - ./data:/data
+      - /home/fik/.local/share/claude:/opt/claude:ro
+    user: "1000:1000"
+    mem_limit: 768m
+    cpus: 1.0
