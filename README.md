@@ -40,7 +40,11 @@ curl -s http://127.0.0.1:3005/health
 
 ## Berikutnya
 
-- Ingress `code.diremotin.com` lewat tunnel ham + Cloudflare Access
-  (hanya email pemilik), sesudah auth gate terbukti.
+- DNS `code.diremotin.com` sudah CNAME ke tunnel ham (2026-12-31), tetapi
+  ingress sengaja di-rollback karena publik balas 200 tanpa Cloudflare
+  Access dan first-run setup pemilik belum dibuat. Buat Access app
+  `code.diremotin.com` hanya email pemilik di Zero Trust dashboard dulu,
+  lalu tambah ingress `code.diremotin.com -> http://127.0.0.1:3005`,
+  verifikasi redirect Access, baru Kuma ham+myid.
 - Demo client sandbox terpisah, approval card perintah destruktif,
   file explorer/terminal/git/preview, Kuma ham+myid sesudah publik live.
