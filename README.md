@@ -42,9 +42,13 @@ curl -s http://127.0.0.1:3005/health
 
 - DNS `code.diremotin.com` sudah CNAME ke tunnel ham (2026-12-31), tetapi
   ingress sengaja di-rollback karena publik balas 200 tanpa Cloudflare
-  Access dan first-run setup pemilik belum dibuat. Buat Access app
-  `code.diremotin.com` hanya email pemilik di Zero Trust dashboard dulu,
-  lalu tambah ingress `code.diremotin.com -> http://127.0.0.1:3005`,
+  Access dan first-run setup pemilik belum dibuat. Policy Access
+  `Tasuke Code` (Allow email pemilik, 24 jam) sudah saved dan destination
+  `code.diremotin.com` terisi, tetapi percobaan ingress ulang
+  2026-12-31 20.01 WIB tetap balas 200 app tanpa redirect Access, jadi
+  di-rollback lagi (publik 404, app localhost sehat, API tanpa login 401).
+  Pastikan Access application-nya benar-benar tersimpan aktif (bukan hanya
+  policy), lalu tambah ingress `code.diremotin.com -> http://127.0.0.1:3005`,
   verifikasi redirect Access, baru Kuma ham+myid.
 - Demo client sandbox terpisah, approval card perintah destruktif,
   file explorer/terminal/git/preview, Kuma ham+myid sesudah publik live.
