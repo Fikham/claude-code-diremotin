@@ -102,6 +102,27 @@ function usageOf(u) {
   const cacheRead = u.cache_read_input_tokens || 0, cacheCreate = u.cache_creation_input_tokens || 0;
   return { input, output, cacheRead, cacheCreate, total: input + output + cacheRead + cacheCreate };
 }
+function addUsage(a, b) {
+  const out = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0 };
+  for (const u of [a, b]) if (u) for (const k of Object.keys(out)) out[k] += u[k] || 0;
+  return out;
+}
+function redactSecrets(text) {
+  return String(text || '')
+    .replace(/\b(sk-[A-Za-z0-9_-]{8,}|kb-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})\b/g, '[secret disembunyikan]')
+    .replace(/\b(api[_-]?key|token|password|secret|authorization)\b\s*[:=]\s*[^\s,;]+/gi, '$1=[secret disembunyikan]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [secret disembunyikan]');
+}
+function compactStepText(text, max = 280) {
+  const clean = redactSecrets(cleanNoise(text)).replace(/\s+/g, ' ').trim();
+  return clean.length > max ? clean.slice(0, max - 1) + '…' : clean;
+}
+function toolTarget(input) {
+  if (!input || typeof input !== 'object') return '';
+  const value = input.file_path || input.path || input.command || input.pattern || input.query || input.url ||
+    input.description || input.prompt || input.notebook_path || input.skill || '';
+  return compactStepText(value, 220);
+}
 function sessionTotals(s) {
   const t = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0 };
   if (s.compactedTotals) for (const k of Object.keys(t)) t[k] += s.compactedTotals[k] || 0;
@@ -507,8 +528,9 @@ const server = http.createServer(async (req, res) => {
         for (const m of s.messages || []) {
           md += `\n## ${m.role === 'user' ? 'Fikham' : 'Claude Code'}${m.t ? ' · ' + m.t : ''}\n\n${m.text || ''}\n`;
           if (m.attachments && m.attachments.length) md += `\nLampiran: ${m.attachments.join(', ')}\n`;
-          if (m.thoughts) md += `\n<details><summary>Thoughts</summary>\n\n${m.thoughts}\n\n</details>\n`;
-          if (m.tools && m.tools.length) md += `\nLangkah tool: ${m.tools.map(x=>x.name).join(', ')}\n`;
+          if (m.thoughts) md += `\n<details><summary>Thoughts asli provider</summary>\n\n${m.thoughts}\n\n</details>\n`;
+          if (m.steps && m.steps.length) md += `\n<details><summary>Langkah Claude</summary>\n\n${m.steps.map(x=>`- ${x.t || ''} · ${x.title || x.kind}${x.detail ? ' — ' + x.detail : ''}`).join('\n')}\n\n</details>\n`;
+          else if (m.tools && m.tools.length) md += `\nLangkah tool: ${m.tools.map(x=>x.name).join(', ')}\n`;
           if (m.usage) md += `\nToken: ${m.usage.total} (input ${m.usage.input}, output ${m.usage.output}) · Model: ${m.model || '-'}\n`;
         }
         audit('session_export_md', s.id);
@@ -599,7 +621,7 @@ const server = http.createServer(async (req, res) => {
       s.messages = [{
         role: 'assistant',
         text: `Ringkasan compact lokal (tanpa memanggil model): ${(s.messages || []).length} pesan sebelumnya diringkas. Total token terpakai sebelum compact tetap tercatat di chip sesi.\n\n` + lines.join('\n'),
-        thoughts: '', tools: [], usage: null, model: db.byok ? db.byok.model : null,
+        thoughts: '', steps: [], tools: [], usage: null, model: db.byok ? db.byok.model : null,
         t: new Date().toISOString(), compacted: true,
       }];
       saveDb(db); audit('session_compact', s.id);
@@ -885,12 +907,39 @@ const server = http.createServer(async (req, res) => {
       if (DESTRUCTIVE.test(prompt) && !approved && permission !== 'bypass')
         return json(res, 403, { error: 'approval_required', detail: 'Prompt mengandung perintah destruktif. Setujui lewat approval card untuk menjalankan.' });
 
-      if (mode === 'build') { try { createCheckpoint(s, 'Otomatis sebelum Build: ' + prompt.slice(0, 60)); } catch {} }
+      const started = Date.now();
+      let checkpoint = null, checkpointError = null;
+      if (mode === 'build') {
+        try { checkpoint = createCheckpoint(s, 'Otomatis sebelum Build: ' + prompt.slice(0, 60)); }
+        catch (e) { checkpointError = e; }
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+      const steps = [];
+      let stepSeq = 0;
+      const addStep = (kind, title, detail = '', status = 'info', durationMs = null) => {
+        const now = Date.now();
+        const step = {
+          id: 'step-' + (++stepSeq), kind, title,
+          detail: compactStepText(detail, 360), status,
+          t: new Date(now).toISOString(), elapsedMs: now - started,
+          ...(durationMs === null ? {} : { durationMs }),
+        };
+        steps.push(step);
+        if (steps.length > 300) steps.splice(0, steps.length - 300);
+        send('step', step);
+        return step;
+      };
+      if (mode === 'build') {
+        if (checkpoint) addStep('checkpoint', 'Checkpoint dibuat sebelum Build',
+          `${checkpoint.label} · ${checkpoint.files} file · ${checkpoint.bytes} byte`, 'success');
+        else addStep('checkpoint', 'Checkpoint otomatis gagal dibuat',
+          checkpointError ? checkpointError.message : 'Penyebab tidak diketahui', 'error');
+      }
+      addStep('session_start', 'Sesi Claude dimulai',
+        `Mode ${mode === 'plan' ? 'Plan' : 'Build'} · model ${db.byok.model || 'default provider'}`, 'running');
       s.messages.push({ role: 'user', text: prompt, attachments: attachments || [], t: new Date().toISOString() });
       saveDb(db); audit('prompt', s.id);
-      const started = Date.now();
 
       const env = { ...process.env, HOME: process.env.HOME || '/home/fik' };
       const key = decryptKey(db.byok.key);
@@ -914,21 +963,42 @@ const server = http.createServer(async (req, res) => {
         cwd: wsDir(s.id), env, timeout: 15 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'],
       });
       let buf = '', full = '', thoughts = '', usage = null, resultUsage = null, cost = null;
+      let usageSeq = 0, sawResult = false, resultFailed = false;
+      const usageByMessage = new Map();
       const tools = [];
+      const toolStartedAt = new Map();
       const handleLine = (line) => {
         if (!line.trim() || NOISE.test(line)) return;
         let ev;
-        try { ev = JSON.parse(line); } catch { const t = cleanNoise(line); if (t.trim()) send('raw', { line: t.slice(0, 500) }); return; }
+        try { ev = JSON.parse(line); } catch {
+          const t = cleanNoise(line);
+          if (t.trim()) { addStep('raw', 'Output Claude', t, 'info'); send('raw', { line: t.slice(0, 500) }); }
+          return;
+        }
         if (ev.type === 'assistant' && ev.message) {
-          if (ev.message.usage) { usage = usageOf(ev.message.usage); send('usage', { usage, model: ev.message.model || db.byok.model }); }
+          if (ev.message.usage) {
+            const key = ev.message.id || ev.uuid || ('usage-' + (++usageSeq));
+            usageByMessage.set(key, usageOf(ev.message.usage));
+            usage = null;
+            for (const u of usageByMessage.values()) usage = addUsage(usage, u);
+            send('usage', { usage, model: ev.message.model || db.byok.model, cumulative: true });
+          }
           for (const block of ev.message.content || []) {
-            if (block.type === 'text') { const t = cleanNoise(block.text); full += t; if (t) send('text', { text: t }); }
-            else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
+            if (block.type === 'text') {
+              const t = cleanNoise(block.text); full += t;
+              if (t.trim()) { addStep('text', 'Teks Claude', t, 'info'); send('text', { text: t }); }
+            } else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
               const t = block.thinking || block.text || '';
-              if (t) { thoughts += t; send('thought', { text: t }); }
+              if (t) {
+                thoughts += t;
+                addStep('thinking', 'Thinking block asli diterima dari provider', t, 'info');
+                send('thought', { text: t });
+              }
             } else if (block.type === 'tool_use') {
               const tool = { name: block.name, input: block.input, id: block.id };
-              tools.push(tool); send('tool', tool);
+              tools.push(tool); toolStartedAt.set(block.id, Date.now());
+              addStep('tool_use', 'Tool dipakai: ' + (block.name || 'Tool'), toolTarget(block.input), 'running');
+              send('tool', tool);
             }
           }
         } else if (ev.type === 'user' && ev.message) {
@@ -936,17 +1006,35 @@ const server = http.createServer(async (req, res) => {
             if (block.type === 'tool_result') {
               const txt = Array.isArray(block.content)
                 ? block.content.map((c) => c.text || '').join('\n') : String(block.content || '');
+              const clean = cleanNoise(txt).slice(0, 4000);
               const tool = tools.find((t) => t.id === block.tool_use_id);
-              if (tool) tool.result = cleanNoise(txt).slice(0, 4000);
-              send('tool_result', { id: block.tool_use_id, text: cleanNoise(txt).slice(0, 4000), isError: !!block.is_error });
+              if (tool) { tool.result = clean; tool.isError = !!block.is_error; }
+              const toolDuration = toolStartedAt.has(block.tool_use_id)
+                ? Date.now() - toolStartedAt.get(block.tool_use_id) : null;
+              addStep('tool_result',
+                (block.is_error ? 'Tool gagal: ' : 'Tool selesai: ') + (tool ? tool.name : 'Tool'),
+                clean || (block.is_error ? 'Tool mengembalikan error tanpa detail.' : 'Tool selesai tanpa output teks.'),
+                block.is_error ? 'error' : 'success', toolDuration);
+              send('tool_result', { id: block.tool_use_id, text: clean, isError: !!block.is_error });
             }
           }
         } else if (ev.type === 'result') {
+          sawResult = true;
+          resultFailed = !!ev.is_error || /error|fail/i.test(String(ev.subtype || ''));
           if (ev.usage) resultUsage = usageOf(ev.usage);
           cost = ev.total_cost_usd ?? null;
-          send('result', { subtype: ev.subtype, cost, usage: resultUsage, durationMs: ev.duration_ms || (Date.now() - started) });
+          const durationMs = ev.duration_ms || (Date.now() - started);
+          addStep(resultFailed ? 'failed' : 'done',
+            resultFailed ? 'Claude selesai dengan error' : 'Claude selesai',
+            ev.result || ev.subtype || 'Hasil akhir diterima dari Claude Code.',
+            resultFailed ? 'error' : 'success', durationMs);
+          send('result', { subtype: ev.subtype, cost, usage: resultUsage || usage, durationMs });
         } else if (ev.type === 'system' && ev.subtype === 'init') {
+          addStep('session_ready', 'Claude Code siap',
+            `Model ${ev.model || db.byok.model || 'default provider'}${ev.cwd ? ' · workspace ' + ev.cwd : ''}`, 'success');
           send('init', { model: ev.model || db.byok.model, sessionId: ev.session_id });
+        } else if (ev.type === 'system' && ev.subtype) {
+          addStep('system', 'Event sistem: ' + ev.subtype, ev.message || ev.detail || '', 'info');
         }
       };
       child.stdout.on('data', (c) => {
@@ -956,25 +1044,42 @@ const server = http.createServer(async (req, res) => {
       });
       child.stderr.on('data', (c) => {
         const t = cleanNoise(String(c));
-        if (t.trim()) send('stderr', { text: t.slice(0, 1000) });
+        if (t.trim()) {
+          addStep('stderr', 'Peringatan dari Claude Code', t, 'error');
+          send('stderr', { text: t.slice(0, 1000) });
+        }
       });
-      let closed = false;
-      child.on('error', (e) => { send('error', { error: e.message }); if (!res.writableEnded) res.end(); });
-      child.on('close', (code) => {
+      let closed = false, clientClosed = false;
+      const finish = (code, errorMessage = null) => {
         if (closed) return; closed = true;
         if (buf.trim()) handleLine(buf);
+        const durationMs = Date.now() - started;
+        if (errorMessage) {
+          addStep('failed', 'Claude gagal dijalankan', errorMessage, 'error', durationMs);
+          send('error', { error: errorMessage });
+        } else if (!sawResult) {
+          const failed = clientClosed || code !== 0;
+          addStep(failed ? 'failed' : 'done',
+            clientClosed ? 'Claude dihentikan' : failed ? 'Claude gagal' : 'Claude selesai',
+            clientClosed ? 'Proses dihentikan sebelum hasil akhir diterima.'
+              : `Proses Claude Code berakhir dengan kode ${code === null ? 'tidak diketahui' : code}.`,
+            failed ? 'error' : 'success', durationMs);
+        }
         const finalUsage = resultUsage || usage;
         const meta = {
-          role: 'assistant', text: full, thoughts, tools,
+          role: 'assistant', text: full, thoughts, steps, tools,
           usage: finalUsage, cost, model: db.byok.model,
-          durationMs: Date.now() - started, t: new Date().toISOString(),
+          durationMs, t: new Date().toISOString(),
         };
         s.messages.push(meta);
         saveDb(db); audit('prompt_done', `${s.id} exit=${code} tokens=${finalUsage ? finalUsage.total : '?'}`);
-        send('done', { code, usage: finalUsage, totals: sessionTotals(s), durationMs: meta.durationMs, model: meta.model, thoughts, tools });
+        send('done', { code, usage: finalUsage, totals: sessionTotals(s), durationMs: meta.durationMs,
+          model: meta.model, thoughts, steps, tools });
         if (!res.writableEnded) res.end();
-      });
-      req.on('close', () => { if (!closed) child.kill('SIGTERM'); });
+      };
+      child.on('error', (e) => finish(null, e.message));
+      child.on('close', (code) => finish(code));
+      req.on('close', () => { if (!closed) { clientClosed = true; child.kill('SIGTERM'); } });
       return;
     }
     return json(res, 404, { error: 'Endpoint tidak ada.' });
@@ -991,4 +1096,4 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module)
   server.listen(PORT, '0.0.0.0', () => console.log(`claude-code-diremotin listen ${PORT}`));
-module.exports = { cleanNoise, usageOf, NOISE, zipCreate, zipParse, crc32 };
+module.exports = { cleanNoise, usageOf, addUsage, compactStepText, toolTarget, NOISE, zipCreate, zipParse, crc32 };

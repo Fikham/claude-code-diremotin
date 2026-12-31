@@ -336,6 +336,10 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
 .token-stat{border:var(--border-w) solid var(--border);border-radius:10px;padding:7px 11px;background:var(--surface2);font-family:var(--mono);font-size:13px}
 .token-stat b{display:block;font-size:16px}
 .step-row{font-family:var(--mono);font-size:13px;line-height:1.6;overflow-wrap:anywhere;border-left:3px solid var(--accent);padding:4px 10px}
+.step-list{display:flex;flex-direction:column;gap:7px;max-height:420px;overflow:auto;padding-right:2px}
+.step-row.step-success{border-left-color:#16803c}.step-row.step-error{border-left-color:var(--hot)}
+.step-row.step-running{border-left-color:#d97706}.step-time{color:var(--dim);font-size:11.5px;white-space:nowrap}
+.step-title{font-weight:700}.step-detail{display:block;color:var(--dim);white-space:pre-wrap}
 .assistant-meta-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .auth-wrap{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}
 .auth-card{width:min(440px,100%);background:var(--surface);border:var(--border-w) solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px}
@@ -432,7 +436,7 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
           </div>
         </form>
         <p class="composer-note" id="notice" role="status" style="color:var(--hot);font-weight:600"></p>
-        <p class="composer-note">Claude Code live di server Diremotin dengan API key sendiri. Jangan tempel API key di chat; key hanya masuk lewat Pengaturan dan tersimpan terenkripsi di server. Klik segitiga ▾ di bubble jawaban untuk melihat thoughts &amp; token.</p>
+        <p class="composer-note">Claude Code live di server Diremotin dengan API key sendiri. Jangan tempel API key di chat; key hanya masuk lewat Pengaturan dan tersimpan terenkripsi di server. Klik segitiga ▾ di bubble jawaban untuk melihat langkah Claude realtime &amp; token.</p>
       </div>
     </div>
 
@@ -441,16 +445,16 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
         <section><h2>Backend <i>Claude Code</i> — live</h2>
         <p class="lead">Frontend chat ala Gemini, backend sesi Claude Code di server ham Diremotin. Full auth pemilik di belakang Cloudflare Access, bebas coding dengan API key sendiri (BYOK). Panel ini merangkum arsitektur yang benar-benar berjalan sekarang.</p></section>
         <section><h3>Arsitektur berjalan</h3><div class="arch">
-          <div class="arch-box"><b>Frontend chat (HP + komputer)</b><span>Sidebar sesi/proyek, composer melayang, streaming, kartu tool/diff/terminal/approval, tiga tema, indikator token + thoughts per bubble.</span></div><div class="arch-arrow">↓</div>
+          <div class="arch-box"><b>Frontend chat (HP + komputer)</b><span>Sidebar sesi/proyek, composer melayang, streaming, kartu tool/diff/terminal/approval, tiga tema, indikator token + langkah Claude per bubble.</span></div><div class="arch-arrow">↓</div>
           <div class="arch-box"><b>API server + auth</b><span>Login pemilik, sesi per workspace, SSE streaming, approval destruktif, audit log, BYOK AES-256-GCM.</span></div><div class="arch-arrow">↓</div>
           <div class="arch-box"><b>Workspace per sesi</b><span>Folder sesi di server: file manager (edit/upload/download/ekspor-impor ZIP), plugin/skills/MCP, terminal mini, git status/diff, preview file, lampiran uploads.</span></div><div class="arch-arrow">↓</div>
-          <div class="arch-box"><b>Claude Code CLI headless</b><span><code class="inline">claude -p --output-format stream-json</code> stdin /dev/null, thoughts/tool/usage token diparse ke UI.</span></div>
+          <div class="arch-box"><b>Claude Code CLI headless</b><span><code class="inline">claude -p --output-format stream-json</code> stdin /dev/null, thinking asli bila ada, timeline langkah/tool, dan usage token kumulatif diparse ke UI.</span></div>
         </div></section>
         <section><h3>Endpoint nyata</h3><div class="table-wrap"><table class="spec">
           <tr><th>Endpoint</th><th>Fungsi</th></tr>
           <tr><td><code>POST /api/login</code></td><td>Login pemilik, cookie httpOnly.</td></tr>
           <tr><td><code>GET/POST/DELETE /api/sessions</code></td><td>Daftar, buat, hapus sesi + total token.</td></tr>
-          <tr><td><code>POST /api/sessions/:id/prompt</code></td><td>SSE: text, thought, tool, tool_result, usage, result, done.</td></tr>
+          <tr><td><code>POST /api/sessions/:id/prompt</code></td><td>SSE: step, text, thought, tool, tool_result, usage kumulatif, result, done.</td></tr>
           <tr><td><code>GET /api/sessions/:id/files|file|git</code></td><td>Pohon file, isi file, status/log/diff git workspace.</td></tr>
           <tr><td><code>POST /api/sessions/:id/terminal|upload</code></td><td>Terminal mini (destruktif ditolak), lampiran ke uploads/.</td></tr>
           <tr><td><code>GET /preview/:id/*</code></td><td>Preview file workspace, auth pemilik, path dibatasi root sesi.</td></tr>
@@ -461,10 +465,10 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
         <section><h3>Keamanan &amp; izin</h3><div class="grid2">
           <div class="info-card"><h4>Auth &amp; BYOK</h4><ul><li>Cloudflare Access email pemilik + login pemilik aplikasi.</li><li>Key terenkripsi at-rest, tidak tampil di frontend/log.</li><li>Provider Keybit Anthropic-compatible, model bisa diganti di composer.</li></ul></div>
           <div class="info-card"><h4>Mode izin</h4><ul><li><strong>Ask/Auto</strong> — prompt destruktif berhenti di approval card.</li><li><strong>Bypass</strong> — tanpa jeda, tetap audit log.</li><li>Terminal mini menolak perintah destruktif.</li></ul></div>
-          <div class="info-card"><h4>Token &amp; thoughts</h4><ul><li>Usage input/output/cache dari stream-json per jawaban.</li><li>Thoughts tampil bila provider mengirim thinking block.</li><li>Total token sesi di chip header.</li></ul></div>
+          <div class="info-card"><h4>Token &amp; langkah Claude</h4><ul><li>Usage input/output/cache kumulatif selama streaming, final dari result provider.</li><li>Thoughts asli tampil bila provider mengirim thinking block; bila tidak, timeline langkah nyata tetap update realtime.</li><li>Total token sesi di chip header.</li></ul></div>
           <div class="info-card"><h4>Belum aktif (jujur)</h4><ul><li>Demo client terpisah belum dibuat.</li><li>Sandbox container per sesi belum; workspace folder per sesi.</li><li>Sisa kuota provider belum terbaca dari API Keybit.</li></ul></div>
         </div></section>
-        <div class="warn-banner">Status jujur: chat, auth, BYOK, streaming thoughts/token, file manager + ZIP, skills/MCP, slash commands, terminal/git/preview workspace sudah nyata. Paket 2: checkpoint/undo, Git lengkap, terminal berurutan + dev server, rename/cari/duplikat/arsip/ekspor chat, usage per hari/model/sesi, pratinjau + paste lampiran. Demo client, sandbox container per sesi, plugin marketplace UI, sisa kuota Keybit menyusul.</div>
+        <div class="warn-banner">Status jujur: chat, auth, BYOK, streaming langkah Claude/token, file manager + ZIP, skills/MCP, slash commands, terminal/git/preview workspace sudah nyata. Paket 2: checkpoint/undo, Git lengkap, terminal berurutan + dev server, rename/cari/duplikat/arsip/ekspor chat, usage per hari/model/sesi, pratinjau + paste lampiran. Demo client, sandbox container per sesi, plugin marketplace UI, sisa kuota Keybit menyusul.</div>
       </div></div>
     </div>
   </div>
@@ -524,6 +528,7 @@ const fmt=n=>Number(n||0).toLocaleString('id-ID');
 let status=null,sessions=[],activeId=null,messages=[],mode=localStorage.getItem('ccd-mode')||'build';
 let permission=localStorage.getItem('ccd-perm')||'auto';
 let attachments=[],attachPreviews={},abortCtl=null,streaming=false,sessionQuery='',showArchived=false;
+const openMetaPanels=new Set();
 const SUGGESTIONS=['Perbaiki bug overflow HP di halaman shop','Susun rencana endpoint streaming sesi Claude Code','Buat file tes-keybit.txt berisi halo, lalu sebutkan isinya','Jelaskan struktur proyek ini dan file terpentingnya'];
 const THEMES=[{id:'default',label:'Default',sw:'linear-gradient(135deg,#fff 55%,#0b57d0)'},{id:'diremotin',label:'Diremotin',sw:'linear-gradient(135deg,#dddffb 55%,#e8532e)'},{id:'coding',label:'Coding Serius',sw:'linear-gradient(135deg,#0d1117 55%,#3fb950)'}];
 function setTheme(t){$('app').dataset.theme=t;localStorage.setItem('ccd-theme',t);
@@ -574,7 +579,8 @@ function renderSessions(){
   $('drawerMeta').textContent=s?s.project+' · '+s.title:'-';
   updateTokenChip();
 }
-async function loadSessions(){
+async function loadSessions(preserveMeta=false){
+  if(!preserveMeta)openMetaPanels.clear();
   const r=await api('/api/sessions');sessions=r.sessions;
   if(!activeId&&sessions.length)activeId=sessions[0].id;
   if(activeId&&!sessions.find(s=>s.id===activeId))activeId=sessions[0]?.id||null;
@@ -608,13 +614,33 @@ function toolCard(tool){
     ${tool.result?`<pre class="block-body" style="border-top:1px solid var(--border)">${esc(String(tool.result).slice(0,1500))}</pre>`:''}
   </section>`;
 }
-function metaPanel(m){
+function stepIcon(step){
+  return {checkpoint:'⏪',session_start:'▶️',session_ready:'🟢',text:'💬',thinking:'🧠',tool_use:'🔧',
+    tool_result:step.status==='error'?'❌':'✅',done:'🏁',failed:'❌',stderr:'⚠️',system:'ℹ️',raw:'📄'}[step.kind]||'•';
+}
+function stepTime(step){
+  const clock=step.t?new Date(step.t).toLocaleTimeString('id-ID',{hour12:false}):'';
+  const elapsed=step.elapsedMs!==undefined?' +'+(step.elapsedMs/1000).toFixed(1).replace('.',',')+' dtk':'';
+  const duration=step.durationMs!==undefined?' · durasi '+(step.durationMs/1000).toFixed(1).replace('.',',')+' dtk':'';
+  return [clock+elapsed,duration].join('');
+}
+function metaPanelInner(m){
   const u=m.usage;
-  const steps=(m.tools||[]).map((t,i)=>`<div class="step-row">${i+1}. 🔧 ${esc(t.name)}${t.input&&t.input.file_path?' · '+esc(t.input.file_path):''}${t.input&&t.input.command?' · '+esc(String(t.input.command).slice(0,100)):''}</div>`).join('');
-  return `<div class="meta-panel" hidden>
-    <h4>🧠 Thoughts — Claude mikir apa</h4>
-    <div class="thoughts">${m.thoughts?esc(m.thoughts):'Provider tidak mengirim thinking block untuk jawaban ini. Langkah tool dan token tetap tercatat di bawah.'}</div>
-    ${steps?`<h4>🪜 Langkah tool</h4><div>${steps}</div>`:''}
+  const savedSteps=Array.isArray(m.steps)&&m.steps.length?m.steps:(m.tools||[]).map((t,i)=>({
+    kind:'tool_use',status:t.isError?'error':t.result!==undefined?'success':'running',
+    title:'Tool dipakai: '+(t.name||'Tool'),
+    detail:(t.input&&(t.input.file_path||t.input.path||t.input.command||t.input.pattern||t.input.query||t.input.url))||'',
+  }));
+  const steps=savedSteps.map((step,i)=>`<div class="step-row step-${esc(step.status||'info')}">
+      <span class="step-time">${i+1}. ${esc(stepTime(step))}</span>
+      <span class="step-title">${stepIcon(step)} ${esc(step.title||step.kind||'Langkah')}</span>
+      ${step.detail?`<span class="step-detail">${esc(step.detail)}</span>`:''}
+    </div>`).join('');
+  return `
+    ${m.thoughts?`<h4>🧠 Thoughts asli dari provider</h4><div class="thoughts">${esc(m.thoughts)}</div>`:''}
+    <h4>🪜 Langkah Claude</h4>
+    ${m.thoughts?'':'<div class="thoughts">Provider tidak mengirim thinking block untuk jawaban ini. Timeline di bawah adalah langkah nyata Claude yang tercatat, bukan pikiran internal yang dikarang.</div>'}
+    ${steps?`<div class="step-list">${steps}</div>`:'<div class="thoughts">Belum ada langkah tercatat.</div>'}
     <h4>⚡ Token terpakai</h4>
     ${u?`<div class="token-grid">
       <span class="token-stat"><b>${fmt(u.input)}</b>input</span>
@@ -623,43 +649,46 @@ function metaPanel(m){
       <span class="token-stat"><b>${fmt(u.cacheCreate)}</b>cache buat</span>
       <span class="token-stat"><b>${fmt(u.total)}</b>total</span>
     </div>`:'<div class="thoughts">Usage token belum dilaporkan provider untuk jawaban ini.</div>'}
-    <div class="session-meta">${esc(m.model||'')} ${m.durationMs?'· '+(m.durationMs/1000).toFixed(1).replace('.',',')+' detik':''} ${m.cost?'· $'+Number(m.cost).toFixed(4):''}</div>
-  </div>`;
+    <div class="session-meta">${esc(m.model||'')} ${m.durationMs?'· '+(m.durationMs/1000).toFixed(1).replace('.',',')+' detik':''} ${m.cost?'· $'+Number(m.cost).toFixed(4):''}</div>`;
 }
-function assistantBubble(m,streamingNow){
-  const u=m.usage;
+function metaPanel(m,open=false){
+  return `<div class="meta-panel"${open?'':' hidden'}>${metaPanelInner(m)}</div>`;
+}
+function assistantBubble(m,streamingNow,index=0){
+  const u=m.usage;const metaOpen=openMetaPanels.has(index);
   const wrap=document.createElement('div');wrap.className='msg bubble-wrap';
   wrap.innerHTML=`
     <div class="assistant-head"><span class="avatar" aria-hidden="true">D</span><span>Claude Code</span>
       <span class="session-meta">${esc(m.model||(status&&status.model)||'')}</span>
       ${u?`<span class="status-chip token-chip">⚡ ${fmt(u.total)} token</span>`:''}
       <span class="spacer"></span>
-      <button type="button" class="tri-btn" aria-expanded="false" aria-label="Tampilkan thoughts dan detail token jawaban ini" title="Thoughts & token">
+      <button type="button" class="tri-btn" aria-expanded="${metaOpen}" aria-label="${metaOpen?'Sembunyikan':'Tampilkan'} langkah Claude dan detail token jawaban ini" title="Langkah Claude & token">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 16 5 8h14z"/></svg>
       </button>
     </div>
     <div class="assistant-text ${streamingNow?'cursor':''}"></div>
     <div class="tool-cards" style="display:flex;flex-direction:column;gap:10px"></div>
-    ${metaPanel(m)}`;
+    ${metaPanel(m,metaOpen)}`;
   wrap.querySelector('.assistant-text').textContent=m.text||'';
   wrap.querySelector('.tool-cards').innerHTML=(m.tools||[]).map(toolCard).join('');
-  const btn=wrap.querySelector('.tri-btn'),panel=wrap.querySelector('.meta-panel');
-  btn.onclick=()=>{const open=panel.hidden;panel.hidden=!open;
+  const btn=wrap.querySelector('.tri-btn');
+  btn.onclick=()=>{const panel=wrap.querySelector('.meta-panel');const open=panel.hidden;panel.hidden=!open;
+    if(open)openMetaPanels.add(index);else openMetaPanels.delete(index);
     btn.setAttribute('aria-expanded',String(open));
-    btn.setAttribute('aria-label',(open?'Sembunyikan':'Tampilkan')+' thoughts dan detail token jawaban ini');};
+    btn.setAttribute('aria-label',(open?'Sembunyikan':'Tampilkan')+' langkah Claude dan detail token jawaban ini');};
   return wrap;
 }
 function renderMessages(){
   const box=$('messages');box.innerHTML='';
   $('greeting').classList.toggle('hidden',messages.length>0);
-  for(const m of messages){
+  messages.forEach((m,index)=>{
     if(m.role==='user'){
       const d=document.createElement('div');d.className='msg user';
       d.innerHTML=`<div class="user-bubble"><div class="user-text"></div>
         ${m.attachments&&m.attachments.length?`<div class="session-meta">📎 ${esc(m.attachments.join(', '))}</div>`:''}</div>`;
       d.querySelector('.user-text').textContent=m.text;box.appendChild(d);
-    }else box.appendChild(assistantBubble(m,false));
-  }
+    }else box.appendChild(assistantBubble(m,false,index));
+  });
   $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
 }
 $('chipRow').innerHTML=SUGGESTIONS.map(s=>`<button type="button" class="suggest-chip">${esc(s)}</button>`).join('');
@@ -1003,7 +1032,7 @@ async function renderDrawer(){
 async function sendPrompt(prompt,approved){
   notice('');
   messages.push({role:'user',text:prompt,attachments:[...attachments]});
-  const draft={role:'assistant',text:'',thoughts:'',tools:[],usage:null,model:status.model};
+  const draft={role:'assistant',text:'',thoughts:'',steps:[],tools:[],usage:null,model:status.model};
   messages.push(draft);renderMessages();
   const bubble=$('messages').lastElementChild;
   const textEl=bubble.querySelector('.assistant-text');
@@ -1012,9 +1041,10 @@ async function sendPrompt(prompt,approved){
   abortCtl=new AbortController();
   const started=Date.now();
   const liveMeta=()=>{
-    const old=bubble.querySelector('.meta-panel');
-    const tmp=document.createElement('div');tmp.innerHTML=metaPanel({...draft,durationMs:Date.now()-started});
-    const fresh=tmp.firstElementChild;fresh.hidden=old.hidden;old.replaceWith(fresh);
+    const panel=bubble.querySelector('.meta-panel');
+    panel.innerHTML=metaPanelInner({...draft,durationMs:Date.now()-started});
+    const stepList=panel.querySelector('.step-list');
+    if(stepList&&!panel.hidden)stepList.scrollTop=stepList.scrollHeight;
     bubble.querySelector('.tool-cards').innerHTML=draft.tools.map(toolCard).join('');
     let chip=bubble.querySelector('.token-chip');
     if(draft.usage&&!chip){chip=document.createElement('span');chip.className='status-chip token-chip';
@@ -1046,13 +1076,19 @@ async function sendPrompt(prompt,approved){
       let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
         const ev=/event: (\w+)/.exec(chunk)?.[1];
         let data={};try{data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}')}catch{}
-        if(ev==='text'){draft.text+=data.text;textEl.textContent=draft.text;}
+        if(ev==='step'){const i=draft.steps.findIndex(x=>x.id===data.id);
+          if(i>=0)draft.steps[i]=data;else draft.steps.push(data);liveMeta();}
+        else if(ev==='text'){draft.text+=data.text;textEl.textContent=draft.text;}
         else if(ev==='thought'){draft.thoughts+=data.text;liveMeta();}
         else if(ev==='tool'){draft.tools.push(data);liveMeta();}
-        else if(ev==='tool_result'){const t=draft.tools.find(x=>x.id===data.id);if(t)t.result=data.text;liveMeta();}
+        else if(ev==='tool_result'){const t=draft.tools.find(x=>x.id===data.id);
+          if(t){t.result=data.text;t.isError=!!data.isError;}liveMeta();}
         else if(ev==='usage'||ev==='result'){if(data.usage)draft.usage=data.usage;liveMeta();}
         else if(ev==='stderr'||ev==='error'){draft.text+='\n['+(data.text||data.error)+']';textEl.textContent=draft.text;}
         else if(ev==='done'){if(data.usage)draft.usage=data.usage;
+          if(data.thoughts!==undefined)draft.thoughts=data.thoughts;
+          if(Array.isArray(data.steps))draft.steps=data.steps;
+          if(Array.isArray(data.tools))draft.tools=data.tools;
           draft.durationMs=data.durationMs;draft.model=data.model;liveMeta();
           if(data.totals)updateTokenChip(data.totals);}
         $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
@@ -1063,7 +1099,7 @@ async function sendPrompt(prompt,approved){
   }finally{
     streaming=false;textEl.classList.remove('cursor');
     $('btnSend').classList.remove('hidden');$('btnStop').classList.add('hidden');
-    await loadSessions().catch(()=>{});
+    await loadSessions(true).catch(()=>{});
   }
 }
 $('btnStop').onclick=()=>{if(abortCtl)abortCtl.abort();};
@@ -1075,7 +1111,7 @@ const SLASH=[
   ['/cost','Token terpakai sesi ini per rincian'],
 ];
 function localBubble(text){
-  messages.push({role:'assistant',text,thoughts:'',tools:[],usage:null,model:status?status.model:''});
+  messages.push({role:'assistant',text,thoughts:'',steps:[],tools:[],usage:null,model:status?status.model:''});
   renderMessages();
 }
 async function runSlash(raw){

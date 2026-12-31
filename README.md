@@ -108,3 +108,22 @@ curl -s http://127.0.0.1:3005/health
   karena API resmi kuota per key belum terverifikasi.
 - Lampiran: pratinjau thumbnail gambar di composer, tempel screenshot
   (paste) langsung jadi lampiran.
+
+## Perbaikan segitiga, langkah realtime, token kumulatif (2027-01-01)
+
+- Panel langkah/token per bubble sekarang node stabil: streaming hanya
+  memperbarui isi panel, tidak mengganti node. Tombol segitiga selalu
+  mengambil panel yang sedang tampil, default auto-hide, klik membuka,
+  klik lagi menutup, `aria-expanded` sinkron.
+- Server mengirim event SSE `step` dan menyimpan timeline di pesan:
+  checkpoint sebelum Build, sesi dimulai/siap, teks interim, thinking
+  block asli bila provider mengirim, tool_use beserta target, tool_result
+  berhasil/gagal beserta durasi, peringatan stderr, selesai/gagal.
+  Setiap langkah punya timestamp, elapsed, status, dan detail ringkas
+  dengan secret umum disembunyikan.
+- Bila provider seperti Keybit tidak mengirim thinking block, UI memberi
+  label jujur **Langkah Claude** dan menjelaskan timeline itu langkah
+  nyata, bukan pikiran internal yang dikarang.
+- Usage assistant selama streaming dijumlahkan per message ID sehingga
+  chip dan panel token kumulatif; usage final memakai event `result`
+  provider sebagai angka akurat bila tersedia.
