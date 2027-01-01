@@ -396,8 +396,63 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
 .quote-bar{display:flex;gap:8px;align-items:flex-start;margin:2px 4px 8px;padding:9px 10px 9px 13px;border-left:4px solid var(--accent);background:var(--surface2);border-radius:0 10px 10px 0;font-size:13.5px;line-height:1.5;color:var(--dim)}
 .quote-bar[hidden]{display:none}.quote-bar span{flex:1;min-width:0;overflow-wrap:anywhere}
 .quote-bar button{width:44px;height:44px;min-height:44px;flex:0 0 auto;border-radius:999px;border:var(--border-w) solid var(--border);background:var(--surface);color:var(--text)}
+/* ---------- Efek UI vanilla (10 pola, satu efek per area) ---------- */
+@property --fx-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
+.composer{position:relative;isolation:isolate;--voice-level:0}
+.app[data-fx="on"] .composer.fx-working::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;z-index:-1;background:conic-gradient(from var(--fx-angle),transparent 0 62%,var(--accent) 78%,#fff 84%,transparent 96%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:fx-beam 2.4s linear infinite;pointer-events:none}
+@keyframes fx-beam{to{--fx-angle:360deg}}
+.app[data-fx="on"] .composer.fx-listening{box-shadow:0 calc(10px + var(--voice-level)*34px) calc(28px + var(--voice-level)*58px) color-mix(in srgb,var(--accent) 58%,transparent),var(--shadow)}
+.voice-btn{position:relative}
+.app[data-fx="on"] .voice-btn.fx-listening::after{content:"";position:absolute;inset:-5px;border:2px solid var(--accent);border-radius:999px;opacity:.75;transform:scale(calc(1 + var(--voice-level)*.28));transition:transform .08s linear;pointer-events:none}
+.voice-btn.fx-listening{background:var(--accent);color:var(--on-accent)}
+.app[data-fx="on"] .send-btn{position:relative;overflow:hidden;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#fff),var(--accent));background-size:220% 220%;background-position:80% 50%;transition:background-position .45s ease,transform .18s ease}
+.app[data-fx="on"] .send-btn:hover,.app[data-fx="on"] .send-btn:focus-visible{background-position:10% 50%;transform:translateY(-1px)}
+.app[data-fx="on"] .send-btn::after{content:"";position:absolute;inset:3px;border-radius:inherit;border:1px solid rgba(255,255,255,.55);background:linear-gradient(115deg,transparent 25%,rgba(255,255,255,.5) 48%,transparent 68%);transform:translateX(-130%) skewX(-18deg);transition:transform .55s ease;pointer-events:none}
+.app[data-fx="on"] .send-btn:hover::after,.app[data-fx="on"] .send-btn:focus-visible::after{transform:translateX(130%) skewX(-18deg)}
+.thinking-orbs{display:inline-flex;align-items:center;gap:4px;min-width:34px;justify-content:center}
+.thinking-orbs[hidden]{display:none!important}
+.thinking-orbs i{width:7px;height:7px;border-radius:999px;background:var(--accent);display:block}
+.app[data-fx="on"] .thinking-orbs i{animation:fx-orb 1s ease-in-out infinite}
+.thinking-orbs i:nth-child(2){animation-delay:.14s}.thinking-orbs i:nth-child(3){animation-delay:.28s}
+.thinking-orbs[data-state="search"] i{border-radius:2px;transform:rotate(45deg)}
+.thinking-orbs[data-state="write"] i{background:var(--ok)}
+.thinking-orbs[data-state="waiting"] i{background:#d97706;animation-duration:1.8s}
+@keyframes fx-orb{0%,100%{transform:translateY(0) scale(.82);opacity:.55}50%{transform:translateY(-5px) scale(1.12);opacity:1}}
+.app[data-fx="on"] #newForm:not(.hidden){animation:fx-create .28s cubic-bezier(.2,.9,.25,1.15);transform-origin:top left}
+.app[data-fx="on"] .msg-menu:not([hidden]),.app[data-fx="on"] .slash-menu:not(.hidden){animation:fx-create .22s cubic-bezier(.2,.9,.25,1.12);transform-origin:top right}
+@keyframes fx-create{from{opacity:0;transform:scale(.72,.55) translateY(-8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.attach-accordion{position:relative;display:flex;gap:6px;margin:2px 4px 8px;min-height:72px;isolation:isolate}
+.app[data-fx="on"] .attach-accordion::before,.app[data-fx="on"] .attach-accordion::after{content:"";position:absolute;z-index:-1;bottom:2px;width:58px;height:34px;border-radius:999px;background:color-mix(in srgb,var(--accent) 28%,transparent);filter:url(#fx-goo);pointer-events:none}
+.app[data-fx="on"] .attach-accordion::before{left:8%;animation:fx-gooey 3.2s ease-in-out infinite alternate}
+.app[data-fx="on"] .attach-accordion::after{right:8%;animation:fx-gooey 3.2s ease-in-out infinite alternate-reverse}
+@keyframes fx-gooey{from{transform:translateX(0) scale(.82,1.12)}to{transform:translateX(46px) scale(1.18,.82)}}
+.attach-card{position:relative;flex:1 1 54px;min-width:48px;max-width:180px;height:72px;border:var(--border-w) solid var(--border);border-radius:14px;overflow:hidden;background:var(--surface2);padding:0;transition:flex-grow .35s ease,max-width .35s ease}
+.attach-card img{width:100%;height:100%;object-fit:cover;display:block}
+.attach-card .attach-name{position:absolute;left:0;right:28px;bottom:0;padding:4px 7px;background:rgba(0,0,0,.62);color:#fff;font-size:11px;line-height:1.25;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.attach-card.expanded,.attach-card:focus-visible{flex-grow:3.2;max-width:280px}
+@media(hover:hover){.app[data-fx="on"] .attach-card:hover{flex-grow:3.2;max-width:280px}}
+.attach-remove{position:absolute;top:3px;right:3px;width:32px;height:32px;min-height:32px;border-radius:999px;border:0;background:rgba(0,0,0,.62);color:#fff;display:inline-flex;align-items:center;justify-content:center}
+.compare-box{position:relative;overflow:hidden;border:var(--border-w) solid var(--border);border-radius:var(--radius-sm);background:var(--surface2);aspect-ratio:16/10;max-width:100%}
+.compare-box img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--surface)}
+.compare-box .compare-after{clip-path:inset(0 0 0 var(--compare,50%))}
+.compare-line{position:absolute;top:0;bottom:0;left:var(--compare-lag,50%);width:3px;background:var(--accent);transform:translateX(-50%) skewX(var(--compare-skew,0deg));transform-origin:center;pointer-events:none}
+.compare-line::after{content:"↔";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:999px;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-weight:800}
+.compare-range{width:100%;min-height:44px;accent-color:var(--accent)}
+.fx-wave{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:15}
+.app[data-fx="on"] .fx-wave.play::before{content:"";position:absolute;left:50%;bottom:90px;width:24px;height:24px;border:3px solid color-mix(in srgb,var(--accent) 62%,transparent);border-radius:999px;transform:translate(-50%,50%);animation:fx-distortion .72s ease-out forwards}
+@keyframes fx-distortion{to{width:min(110vw,900px);height:min(110vw,900px);opacity:0;border-width:1px;filter:blur(1px)}}
+.fx-toggle-row{display:flex;gap:12px;align-items:flex-start;border:var(--border-w) solid var(--border);border-radius:var(--radius-sm);padding:13px 14px;background:var(--surface)}
+.fx-toggle-row input{width:24px;height:24px;flex:0 0 auto;accent-color:var(--accent);margin-top:2px}
+.app[data-fx="off"] .thinking-orbs i,.app[data-fx="off"] .attach-accordion::before,.app[data-fx="off"] .attach-accordion::after{animation:none!important}
+@media (prefers-reduced-motion:reduce){
+  .app .composer.fx-working::before,.app .thinking-orbs i,.app .attach-accordion::before,.app .attach-accordion::after,.app .fx-wave.play::before{animation:none!important}
+  .app #newForm:not(.hidden),.app .msg-menu:not([hidden]),.app .slash-menu:not(.hidden){animation:none!important}
+  .app .send-btn,.app .send-btn::after,.app .attach-card,.app .voice-btn.fx-listening::after{transition:none!important}
+  .app .composer.fx-working{outline:3px solid var(--accent);outline-offset:2px}
+}
 </style></head><body>
-<div class="app" id="app" data-theme="default">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="fx-goo"><feGaussianBlur stdDeviation="7" result="blur"/><feColorMatrix in="blur" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -8"/></filter></defs></svg>
+<div class="app" id="app" data-theme="default" data-fx="on">
   <aside class="sidebar" id="sidebar" aria-label="Riwayat sesi dan tema">
     <button type="button" class="new-session" id="btnNewToggle" aria-expanded="false">＋ Sesi baru</button>
     <form class="field hidden" id="newForm">
@@ -423,6 +478,7 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
   <button type="button" class="scrim hidden" id="sidebarScrim" aria-label="Tutup sidebar"></button>
 
   <div class="main">
+    <div class="fx-wave" id="fxWave" aria-hidden="true"></div>
     <header class="topbar">
       <button type="button" class="icon-btn" id="btnSidebar" aria-label="Ciutkan sidebar">☰</button>
       <span class="brand"><span class="hide-phone">Claude Code </span><i>Diremotin</i></span>
@@ -465,6 +521,7 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
             <select id="modelSelect" class="model-select"></select>
             <button type="button" class="btn" id="permChip" title="Mode izin tool. Klik untuk ganti di Pengaturan">🛡 Izin: Auto</button>
             <span class="spacer"></span>
+            <button type="button" class="icon-btn voice-btn" id="btnVoice" aria-pressed="false" aria-label="Mulai dikte suara ke prompt" title="Dikte suara. Browser dapat memakai layanan pengenal suara bawaannya.">🎙</button>
             <button type="button" class="send-btn hidden" id="btnStop" aria-label="Hentikan streaming jawaban">■</button>
             <button type="submit" class="send-btn" id="btnSend" aria-label="Kirim prompt">↑</button>
           </div>
@@ -542,6 +599,10 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
       <p class="hint"><strong>Auto (direkomendasikan):</strong> baca/edit file workspace, WebSearch, WebFetch, dan Bash baca-saja/curl GET publik langsung jalan tanpa kartu. Perintah destruktif (rm -rf, git push, publish) tetap berhenti di kartu approval.<br>
       <strong>Ask:</strong> setiap tool berhenti, muncul kartu Setujui sekali / Selalu di sesi ini / Tolak, kliknya melanjutkan sesi.<br>
       <strong>Bypass:</strong> semua tool jalan tanpa jeda termasuk destruktif. Hanya untuk sesi yang kamu awasi penuh. URL privat/metadata (SSRF) tetap diblokir di semua mode.</p></div>
+    <div class="field"><label>Efek UI</label>
+      <label class="fx-toggle-row" for="fxToggle"><input type="checkbox" id="fxToggle" checked>
+        <span><strong>Aktifkan efek UI ringan</strong><br><span style="color:var(--dim);font-weight:500">Border beam, thinking orbs, menu morph, lampiran accordion/gooey, liquid metal, voice glow/ring, slider banding gambar, dan gelombang kirim. Matikan bila ingin tampilan paling tenang. Sistem reduced-motion selalu dihormati.</span></span></label>
+      <p class="hint">Dikte suara memakai pengenal suara browser bila tersedia; sebagian browser memproses audio lewat layanannya. Aplikasi ini tidak menyimpan rekaman.</p></div>
     <div class="field"><label>Sisa kuota provider</label>
       <p class="hint" style="margin-top:0">Belum terbaca dari API Keybit. Token terpakai per jawaban dan total sesi tampil di bubble dan chip header.</p></div>
   </div>
@@ -566,6 +627,38 @@ let permission=localStorage.getItem('ccd-perm')||'auto';
 let attachments=[],attachPreviews={},abortCtl=null,streaming=false,sessionQuery='',showArchived=false;
 const openMetaPanels=new Set();
 let replyQuote=null;
+let fxOn=localStorage.getItem('ccd-fx')!=='off';
+let fxBeamTimer=null,voiceRec=null,voiceStream=null,voiceAudio=null,voiceRaf=null,voiceBase='';
+function applyFx(){const app=$('app');if(app)app.dataset.fx=fxOn?'on':'off';
+  const t=$('fxToggle');if(t)t.checked=fxOn;
+  if(!fxOn){clearTimeout(fxBeamTimer);const c=$('composer');if(c)c.classList.remove('fx-working');}}
+function fxWave(){if(!fxOn||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const w=$('fxWave');if(!w)return;w.classList.remove('play');void w.offsetWidth;w.classList.add('play');
+  setTimeout(()=>w.classList.remove('play'),780);}
+function setFxWorking(on,waiting=false){const c=$('composer');if(!c)return;
+  clearTimeout(fxBeamTimer);
+  if(!on||waiting||!fxOn){c.classList.remove('fx-working');return}
+  fxBeamTimer=setTimeout(()=>{if(streaming&&fxOn)c.classList.add('fx-working')},3000);}
+function orbState(draft){
+  const steps=(draft&&draft.steps)||[],tools=(draft&&draft.tools)||[];
+  const lastTool=tools[tools.length-1],lastStep=steps[steps.length-1];
+  const name=(lastTool&&lastTool.name)||'';
+  if(lastStep&&lastStep.kind==='approval')return 'waiting';
+  if(/WebSearch|WebFetch|Search/i.test(name))return 'search';
+  if(/Write|Edit/i.test(name))return 'write';
+  if(name)return 'tool';
+  return 'thinking';
+}
+function updateOrbs(bubble,draft,waiting=false){
+  const orbs=bubble&&bubble.querySelector('.thinking-orbs');if(!orbs)return;
+  orbs.hidden=false;orbs.dataset.state=waiting?'waiting':orbState(draft);
+  orbs.title=waiting?'Menunggu approvalmu':'Claude sedang bekerja: '+orbs.dataset.state;
+}
+function setStreamingFx(on,bubble,draft){
+  setFxWorking(on);
+  if(bubble){const orbs=bubble.querySelector('.thinking-orbs');if(orbs)orbs.hidden=!on;
+    if(on)updateOrbs(bubble,draft||{});}
+}
 function inlineMd(src){
   const held=[];
   const hold=html=>{held.push(html);return '\u0000'+(held.length-1)+'\u0000';};
@@ -738,6 +831,9 @@ function setTheme(t){$('app').dataset.theme=t;localStorage.setItem('ccd-theme',t
 $('themeRow').innerHTML=THEMES.map(t=>`<button type="button" class="theme-btn" data-theme="${t.id}" aria-pressed="false"><span class="swatch" style="background:${t.sw}"></span>${t.label}</button>`).join('');
 document.querySelectorAll('#themeRow .theme-btn').forEach(b=>b.onclick=()=>setTheme(b.dataset.theme));
 setTheme(localStorage.getItem('ccd-theme')||'default');
+applyFx();
+$('fxToggle').onchange=e=>{fxOn=e.target.checked;localStorage.setItem('ccd-fx',fxOn?'on':'off');applyFx();
+  notice(fxOn?'Efek UI aktif.':'Efek UI dimatikan. Status tetap tampil sebagai teks.');};
 function setMode(m){mode=m;localStorage.setItem('ccd-mode',m);
   $('modePlan').setAttribute('aria-pressed',m==='plan');$('modeBuild').setAttribute('aria-pressed',m==='build');}
 $('modePlan').onclick=()=>setMode('plan');$('modeBuild').onclick=()=>setMode('build');setMode(mode);
@@ -870,6 +966,7 @@ function assistantBubble(m,streamingNow,index=0){
   const wrap=document.createElement('div');wrap.className='msg bubble-wrap';
   wrap.innerHTML=`
     <div class="assistant-head"><span class="avatar" aria-hidden="true">D</span><span>Claude Code</span>
+      <span class="thinking-orbs" data-state="thinking" ${streamingNow?'':'hidden'} aria-hidden="true"><i></i><i></i><i></i></span>
       <span class="session-meta">${esc(m.model||(status&&status.model)||'')}</span>
       ${u?`<span class="status-chip token-chip">⚡ ${fmt(u.total)} token</span>`:''}
       <span class="spacer"></span>
@@ -981,9 +1078,22 @@ $('prompt').addEventListener('paste',async e=>{
   notice('Screenshot/file tempelan masuk lampiran. Lihat pratinjaunya di atas composer.');
 });
 function renderAttachments(){
-  $('attachRow').innerHTML=attachments.map((a,i)=>`<span class="attach-chip">${attachPreviews[a]?`<img class="attach-thumb" src="${attachPreviews[a]}" alt="Pratinjau ${esc(a)}">`:'🗎'} ${esc(a)}
-    <button type="button" data-i="${i}" aria-label="Hapus lampiran ${esc(a)}">✕</button></span>`).join('');
-  document.querySelectorAll('#attachRow button').forEach(b=>b.onclick=()=>{
+  const images=attachments.map((a,i)=>({a,i})).filter(x=>attachPreviews[x.a]);
+  const files=attachments.map((a,i)=>({a,i})).filter(x=>!attachPreviews[x.a]);
+  $('attachRow').innerHTML=
+    (images.length?`<div class="attach-accordion" aria-label="Pratinjau gambar lampiran, ketuk untuk memperlebar">${images.map(({a,i},pos)=>`
+      <span class="attach-card${pos===0?' expanded':''}">
+        <button type="button" data-expand="${i}" aria-expanded="${pos===0}" aria-label="Perlebar pratinjau ${esc(a)}" style="position:absolute;inset:0;border:0;padding:0;background:transparent">
+          <img src="${attachPreviews[a]}" alt="Pratinjau ${esc(a)}"><span class="attach-name">${esc(a)}</span></button>
+        <button type="button" class="attach-remove" data-i="${i}" aria-label="Hapus lampiran ${esc(a)}">✕</button>
+      </span>`).join('')}</div>`:'')
+    +files.map(({a,i})=>`<span class="attach-chip">🗎 ${esc(a)}
+      <button type="button" data-i="${i}" aria-label="Hapus lampiran ${esc(a)}">✕</button></span>`).join('');
+  document.querySelectorAll('#attachRow [data-expand]').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('#attachRow .attach-card').forEach(card=>{
+      const on=card.contains(b);card.classList.toggle('expanded',on);
+      const btn=card.querySelector('[data-expand]');if(btn)btn.setAttribute('aria-expanded',String(on));});});
+  document.querySelectorAll('#attachRow [data-i]').forEach(b=>b.onclick=()=>{
     attachments.splice(Number(b.dataset.i),1);renderAttachments();});
 }
 let drawerTab='files';
@@ -1238,9 +1348,32 @@ async function renderDrawer(){
         ${(r.bySession||[]).map(x=>`<div class="plug-card"><b>${esc(x.title)}${x.archived?' · arsip':''}</b>
           <span class="session-meta">${esc(x.project)} · total ${fmt(x.totals.total)} · input ${fmt(x.totals.input)} · output ${fmt(x.totals.output)} · cache ${fmt(x.totals.cacheRead+x.totals.cacheCreate)}</span></div>`).join('')}`;
     }else{
+      const compareImages=attachments.filter(a=>attachPreviews[a]).slice(-2);
       body.innerHTML=`<p style="color:var(--dim);line-height:1.6;margin-top:0">Preview file HTML workspace lewat URL terauth pemilik, path dibatasi root sesi.</p>
         <div class="warn-banner">Buka <code class="inline">/preview/${esc(activeId)}/index.html</code> sesudah Claude membuat index.html di workspace sesi ini.</div>
-        <p style="margin-top:14px"><a class="btn primary" style="text-decoration:none" href="/preview/${esc(activeId)}/index.html" target="_blank" rel="noopener">Buka preview index.html</a></p>`;
+        <p style="margin-top:14px"><a class="btn primary" style="text-decoration:none" href="/preview/${esc(activeId)}/index.html" target="_blank" rel="noopener">Buka preview index.html</a></p>
+        <h3 style="font-family:var(--font-head);margin-top:26px">Bandingkan dua gambar</h3>
+        ${compareImages.length===2?`
+          <p style="color:var(--dim);line-height:1.6">Geser untuk membandingkan dua screenshot lampiran terakhir. Garisnya mengikuti dengan sedikit tertinggal agar arah geser terasa.</p>
+          <div class="compare-box" id="compareBox" style="--compare:50%;--compare-lag:50%">
+            <img src="${attachPreviews[compareImages[0]]}" alt="Gambar sebelum: ${esc(compareImages[0])}">
+            <img class="compare-after" src="${attachPreviews[compareImages[1]]}" alt="Gambar sesudah: ${esc(compareImages[1])}">
+            <span class="compare-line" aria-hidden="true"></span>
+          </div>
+          <label for="compareRange" style="display:block;font-weight:700;margin-top:10px">Posisi banding</label>
+          <input class="compare-range" id="compareRange" type="range" min="0" max="100" value="50" aria-label="Posisi banding gambar sebelum dan sesudah">
+          <p class="session-meta">${esc(compareImages[0])} ↔ ${esc(compareImages[1])}</p>`
+        :'<p style="color:var(--dim);line-height:1.6">Lampirkan dua screenshot/gambar di composer, lalu buka tab Preview ini lagi untuk slider before-after.</p>'}`;
+      const range=$('compareRange'),box=$('compareBox');
+      if(range&&box){let lag=50,raf=null;
+        const animate=()=>{const target=Number(range.value);lag+=(target-lag)*.16;
+          box.style.setProperty('--compare-lag',lag+'%');
+          box.style.setProperty('--compare-skew',Math.max(-8,Math.min(8,(target-lag)*.45))+'deg');
+          if(Math.abs(target-lag)>.08)raf=requestAnimationFrame(animate);
+          else{box.style.setProperty('--compare-lag',target+'%');box.style.setProperty('--compare-skew','0deg');raf=null;}};
+        range.oninput=()=>{box.style.setProperty('--compare',range.value+'%');
+          if(fxOn&&!matchMedia('(prefers-reduced-motion: reduce)').matches){if(!raf)raf=requestAnimationFrame(animate);}
+          else{lag=Number(range.value);box.style.setProperty('--compare-lag',lag+'%');}};}
     }
   }catch(e){body.innerHTML='<p style="color:var(--hot)">'+esc(e.message)+'</p>'}
 }
@@ -1254,9 +1387,9 @@ function approvalCard(bubble,data){
       <button type="button" class="btn primary" data-act="once">✓ Setujui sekali</button>
       <button type="button" class="btn" data-act="always">✓✓ Selalu di sesi ini</button>
       <button type="button" class="btn" data-act="reject">✕ Tolak</button></div>`;
-  bubble.appendChild(card);
+  bubble.appendChild(card);setFxWorking(false,true);updateOrbs(bubble,{},true);
   card.querySelectorAll('button').forEach(btn=>btn.onclick=async()=>{
-    const act=btn.dataset.act;
+    const act=btn.dataset.act;const oldOrbs=bubble.querySelector('.thinking-orbs');if(oldOrbs)oldOrbs.hidden=true;
     card.querySelectorAll('button').forEach(b=>b.disabled=true);
     if(act==='reject'){
       try{await api('/api/sessions/'+activeId+'/approval',{method:'POST',
@@ -1275,7 +1408,7 @@ async function streamApproval(pendingId,action){
   messages.push(draft);renderMessages();
   const bubble=$('messages').lastElementChild;
   const textEl=bubble.querySelector('.assistant-text');textEl.classList.add('cursor');
-  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');
+  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');setStreamingFx(true,bubble,draft);
   abortCtl=new AbortController();const started=Date.now();
   const liveMeta=()=>{const panel=bubble.querySelector('.meta-panel');
     panel.innerHTML=metaPanelInner({...draft,durationMs:Date.now()-started});
@@ -1283,7 +1416,7 @@ async function streamApproval(pendingId,action){
     let chip=bubble.querySelector('.token-chip');
     if(draft.usage&&!chip){chip=document.createElement('span');chip.className='status-chip token-chip';
       bubble.querySelector('.assistant-head').insertBefore(chip,bubble.querySelector('.spacer'));}
-    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';};
+    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';updateOrbs(bubble,draft);};
   try{
     const r=await fetch('/api/sessions/'+activeId+'/approval',{method:'POST',
       headers:{'Content-Type':'application/json'},signal:abortCtl.signal,
@@ -1293,7 +1426,7 @@ async function streamApproval(pendingId,action){
   }catch(err){
     if(err.name!=='AbortError'){draft.text=(draft.text?draft.text+'\n':'')+'Gagal melanjutkan approval: '+err.message;
       textEl.innerHTML=renderMarkdown(draft.text);}
-  }finally{streaming=false;textEl.classList.remove('cursor');
+  }finally{streaming=false;setStreamingFx(false,bubble,draft);textEl.classList.remove('cursor');
     $('btnSend').classList.remove('hidden');$('btnStop').classList.add('hidden');
     await loadSessions(true).catch(()=>{});}
 }
@@ -1330,7 +1463,7 @@ async function sendPrompt(prompt,approved){
   const bubble=$('messages').lastElementChild;
   const textEl=bubble.querySelector('.assistant-text');
   textEl.classList.add('cursor');
-  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');
+  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');setStreamingFx(true,bubble,draft);
   abortCtl=new AbortController();
   const started=Date.now();
   const liveMeta=()=>{
@@ -1342,7 +1475,7 @@ async function sendPrompt(prompt,approved){
     let chip=bubble.querySelector('.token-chip');
     if(draft.usage&&!chip){chip=document.createElement('span');chip.className='status-chip token-chip';
       bubble.querySelector('.assistant-head').insertBefore(chip,bubble.querySelector('.spacer'));}
-    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';
+    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';updateOrbs(bubble,draft);
   };
   try{
     const r=await fetch('/api/sessions/'+activeId+'/prompt',{method:'POST',
@@ -1369,11 +1502,61 @@ async function sendPrompt(prompt,approved){
     if(err.name==='AbortError'){draft.text+='\n\n— dihentikan —';textEl.innerHTML=renderMarkdown(draft.text);}
     else{draft.text=(draft.text?draft.text+'\n':'')+'Gagal: '+err.message;textEl.innerHTML=renderMarkdown(draft.text);}
   }finally{
-    streaming=false;textEl.classList.remove('cursor');
+    streaming=false;setStreamingFx(false,bubble,draft);textEl.classList.remove('cursor');
     $('btnSend').classList.remove('hidden');$('btnStop').classList.add('hidden');
     await loadSessions(true).catch(()=>{});
   }
 }
+function stopVoice(){
+  if(voiceRec){try{voiceRec.stop();}catch(e){}voiceRec=null;}
+  if(voiceRaf)cancelAnimationFrame(voiceRaf);voiceRaf=null;
+  if(voiceStream){voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null;}
+  if(voiceAudio){voiceAudio.close().catch(()=>{});voiceAudio=null;}
+  const btn=$('btnVoice'),composer=$('composer');
+  if(btn){btn.classList.remove('fx-listening');btn.setAttribute('aria-pressed','false');
+    btn.setAttribute('aria-label','Mulai dikte suara ke prompt');btn.textContent='🎙';}
+  if(composer){composer.classList.remove('fx-listening');composer.style.setProperty('--voice-level','0');}
+}
+async function startVoice(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){notice('Browser ini belum mendukung dikte suara bawaan. Ketik prompt seperti biasa, atau pakai keyboard suara HP.');return}
+  if(localStorage.getItem('ccd-voice-ok')!=='1'
+    &&!confirm('Dikte memakai pengenal suara browser. Sebagian browser memproses audio lewat layanannya, dan mic hanya aktif selama tombol menyala. Aplikasi ini tidak menyimpan rekaman. Lanjutkan?'))return;
+  localStorage.setItem('ccd-voice-ok','1');
+  try{
+    voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});
+  }catch(e){notice('Izin mic ditolak atau mic tidak tersedia. Dikte tidak dimulai.');return}
+  const btn=$('btnVoice'),composer=$('composer');
+  voiceBase=$('prompt').value.trim();
+  btn.classList.add('fx-listening');btn.setAttribute('aria-pressed','true');
+  btn.setAttribute('aria-label','Hentikan dikte suara');btn.textContent='■';
+  composer.classList.add('fx-listening');
+  try{
+    voiceAudio=new (window.AudioContext||window.webkitAudioContext)();
+    const source=voiceAudio.createMediaStreamSource(voiceStream);
+    const analyser=voiceAudio.createAnalyser();analyser.fftSize=256;source.connect(analyser);
+    const data=new Uint8Array(analyser.frequencyBinCount);
+    const tick=()=>{if(!voiceStream)return;analyser.getByteTimeDomainData(data);
+      let sum=0;for(const v of data){const d=(v-128)/128;sum+=d*d;}
+      const level=Math.min(1,Math.sqrt(sum/data.length)*4);
+      composer.style.setProperty('--voice-level',level.toFixed(3));
+      btn.style.setProperty('--voice-level',level.toFixed(3));
+      voiceRaf=requestAnimationFrame(tick);};
+    tick();
+  }catch(e){/* Glow tetap menyala statis bila analyser tidak tersedia. */}
+  voiceRec=new SR();voiceRec.lang='id-ID';voiceRec.interimResults=true;voiceRec.continuous=true;
+  voiceRec.onresult=e=>{let text='';
+    for(const r of e.results)text+=r[0].transcript;
+    $('prompt').value=(voiceBase?voiceBase+' ':'')+text.trim();
+    renderSlashMenu();};
+  voiceRec.onerror=e=>{notice(e.error==='not-allowed'
+    ?'Izin pengenal suara ditolak browser. Dikte berhenti.'
+    :'Dikte berhenti: '+(e.error||'error browser')+'. Teks yang sudah masuk tetap di prompt.');stopVoice();};
+  voiceRec.onend=()=>{if(voiceRec)stopVoice();};
+  try{voiceRec.start();notice('Mendengarkan… ketuk tombol mic lagi untuk berhenti. Periksa teksnya sebelum kirim.');}
+  catch(e){notice('Dikte gagal dimulai di browser ini.');stopVoice();}
+}
+$('btnVoice').onclick=()=>{if(voiceRec||voiceStream)stopVoice();else startVoice();};
 $('btnStop').onclick=()=>{if(abortCtl)abortCtl.abort();};
 $('btnQuoteCancel').onclick=()=>{clearReplyQuote();$('prompt').focus();};
 const SLASH=[
@@ -1433,7 +1616,7 @@ $('composer').onsubmit=async e=>{e.preventDefault();
   const fullPrompt=replyQuote
     ?'Mengutip pesan sebelumnya ('+(replyQuote.role==='user'?'saya':'Claude')+'):\n> '+replyQuote.excerpt+'\n\n'+prompt
     :prompt;
-  clearReplyQuote();
+  clearReplyQuote();stopVoice();fxWave();
   sendPrompt(fullPrompt,false);};
 $('prompt').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey&&innerWidth>820){e.preventDefault();$('composer').requestSubmit();}});

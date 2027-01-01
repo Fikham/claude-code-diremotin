@@ -135,3 +135,21 @@ curl -s http://127.0.0.1:3005/health
 - **Bypass**: semua tool jalan tanpa jeda, hanya sesudah konfirmasi eksplisit pemilik di Pengaturan.
 - URL privat/metadata (localhost, 10/8, 172.16/12, 192.168/16, 169.254/16, `metadata.google.internal`) diblokir anti-SSRF di semua mode.
 - Chip **🛡 Izin** di composer menunjukkan mode aktif; klik untuk ganti di Pengaturan.
+
+## Efek UI vanilla (1 Jan 2027)
+
+- Sepuluh pola efek diterapkan tanpa React/dependensi/biaya: gooey melt
+  dekoratif di strip lampiran, voice glow + voice ring saat dikte,
+  image accordion pratinjau lampiran, border beam composer sesudah
+  streaming >3 detik, create menu morph, liquid metal ringan tombol
+  kirim, follow-through slider banding dua gambar di tab Preview,
+  thinking orbs status Langkah Claude, distortion wave lembut saat
+  prompt dikirim (bukan saat approval).
+- Toggle **Pengaturan → Efek UI** tersimpan lokal; `prefers-reduced-motion`
+  mematikan animasi dan menyisakan status teks/warna statis.
+- Dikte memakai `SpeechRecognition` browser bila tersedia dan level mic
+  lokal untuk glow/ring. Browser dapat memproses audio lewat layanannya;
+  aplikasi tidak menyimpan rekaman. Bila tidak didukung, UI memberi tahu
+  jujur dan menyarankan keyboard suara HP.
+- Tes statis: `node tests/ui-effects.test.js` (15 tes). Screenshot QC
+  HP 390 dan desktop 1280 overflow 0.
