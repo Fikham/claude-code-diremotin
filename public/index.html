@@ -1181,7 +1181,7 @@ async function refresh(){
   $('modelInput').value=status.model||'';syncProvider();
   const prov=status.providers[status.provider||'keybit']||{};
   const models=prov.models&&prov.models.length?prov.models:[status.model].filter(Boolean);
-  $('modelSelect').innerHTML=models.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  $('modelSelect').innerHTML=models.map(m=>`<option value="${esc(m)}">${esc(m)}${prov.modelLabels&&prov.modelLabels[m]?' — '+esc(prov.modelLabels[m]):''}</option>`).join('');
   if(status.model)$('modelSelect').value=status.model;
   if(status.loggedIn)await loadSessions();
 }
