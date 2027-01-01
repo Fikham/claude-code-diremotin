@@ -127,3 +127,11 @@ curl -s http://127.0.0.1:3005/health
 - Usage assistant selama streaming dijumlahkan per message ID sehingga
   chip dan panel token kumulatif; usage final memakai event `result`
   provider sebagai angka akurat bila tersedia.
+
+## Mode izin tool (1 Jan 2027)
+
+- **Auto aman (default, direkomendasikan)**: Read/Edit/Write workspace, WebSearch, WebFetch, Bash baca-saja dan `curl`/`wget` GET publik auto-approve lewat hook `permission-hook.js` (PreToolUse). Perintah destruktif (`rm -rf`, `mkfs`, `dd`, `git push`, publish) tetap berhenti di kartu approval.
+- **Ask**: tool berhenti, kartu **Setujui sekali / Selalu di sesi ini / Tolak** muncul; klik setujui melanjutkan sesi Claude (`--resume`) dengan tool persis itu diizinkan, tanpa mengulang dari nol. Approval yang tetap ditolak tidak di-loop.
+- **Bypass**: semua tool jalan tanpa jeda, hanya sesudah konfirmasi eksplisit pemilik di Pengaturan.
+- URL privat/metadata (localhost, 10/8, 172.16/12, 192.168/16, 169.254/16, `metadata.google.internal`) diblokir anti-SSRF di semua mode.
+- Chip **🛡 Izin** di composer menunjukkan mode aktif; klik untuk ganti di Pengaturan.

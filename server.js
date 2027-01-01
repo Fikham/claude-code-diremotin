@@ -25,7 +25,7 @@ function loadDb() {
 }
 function saveDb(db) { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), { mode: 0o600 }); }
 let db = loadDb();
-for (const s of db.sessions || []) { s.messages = s.messages || []; s.project = s.project || 'workspace'; s.archived = !!s.archived; s.checkpoints = s.checkpoints || []; }
+for (const s of db.sessions || []) { s.messages = s.messages || []; s.project = s.project || 'workspace'; s.archived = !!s.archived; s.checkpoints = s.checkpoints || []; s.alwaysApproved = s.alwaysApproved || []; s.pendingApprovals = s.pendingApprovals || []; }
 
 function audit(event, detail) {
   db.audit.push({ t: new Date().toISOString(), event, detail: String(detail || '').slice(0, 300) });
@@ -100,7 +100,19 @@ function claudeVersion() {
     p.on('close', () => resolve(out.trim() || null));
   });
 }
-const DESTRUCTIVE = /\b(rm\s+-rf|mkfs|dd\s+if=|shutdown|reboot|drop\s+table|truncate|format\s+[a-z]:)/i;
+const { DESTRUCTIVE } = require('./permission-hook.js');
+const PERM_DENIED = /requested permissions to use|haven't granted it|requires approval|permission (?:denied|not granted)|not granted it yet|tool use (?:was )?denied|user (?:rejected|denied)/i;
+function approvalKey(name, input) {
+  input = input || {};
+  if (input.command) return { name, command: String(input.command) };
+  if (input.url) return { name, url: String(input.url) };
+  if (input.query) return { name, query: String(input.query) };
+  return { name };
+}
+function alwaysKey(name, input) {
+  if (name === 'Bash') return 'Bash:' + String((input || {}).command || '').trim().split(/\s+/)[0];
+  return name;
+}
 // Baris teknis yang bukan error asli: jangan bocor ke UI.
 const NOISE = /no stdin data received|claude-code:unrecognized_model/i;
 function cleanNoise(text) {
@@ -907,15 +919,9 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    const mPrompt = /^\/api\/sessions\/([a-f0-9]+)\/prompt$/.exec(p);
-    if (mPrompt && req.method === 'POST') {
-      const s = db.sessions.find((x) => x.id === mPrompt[1]);
-      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
-      const { prompt, mode, permission, approved, attachments } = await body(req);
-      if (!prompt) return json(res, 400, { error: 'Prompt kosong.' });
-      if (!db.byok) return json(res, 503, { error: 'API key belum diisi. Isi BYOK di Pengaturan dulu, jangan tempel key di chat.' });
-      if (DESTRUCTIVE.test(prompt) && !approved && permission !== 'bypass')
-        return json(res, 403, { error: 'approval_required', detail: 'Prompt mengandung perintah destruktif. Setujui lewat approval card untuk menjalankan.' });
+    const runPrompt = (s, opts) => {
+      const { prompt, mode, permission, approved, attachments, approvedTools, approvalDepth, resumeId, displayPrompt } = opts;
+      const perm = ['ask', 'auto', 'bypass'].includes(permission) ? permission : 'auto';
 
       const started = Date.now();
       let checkpoint = null, checkpointError = null;
@@ -947,8 +953,8 @@ const server = http.createServer(async (req, res) => {
           checkpointError ? checkpointError.message : 'Penyebab tidak diketahui', 'error');
       }
       addStep('session_start', 'Sesi Claude dimulai',
-        `Mode ${mode === 'plan' ? 'Plan' : 'Build'} · model ${db.byok.model || 'default provider'}`, 'running');
-      s.messages.push({ role: 'user', text: prompt, attachments: attachments || [], t: new Date().toISOString() });
+        `Mode ${mode === 'plan' ? 'Plan' : 'Build'} · izin ${perm.toUpperCase()} · model ${db.byok.model || 'default provider'}`, 'running');
+      if (displayPrompt !== null) s.messages.push({ role: 'user', text: displayPrompt || prompt, attachments: attachments || [], t: new Date().toISOString() });
       saveDb(db); audit('prompt', s.id);
 
       const env = { ...process.env, HOME: process.env.HOME || '/home/fik' };
@@ -962,17 +968,30 @@ const server = http.createServer(async (req, res) => {
       let fullPrompt = prompt;
       if (attachments && attachments.length)
         fullPrompt += '\n\nLampiran ada di workspace: ' + attachments.join(', ');
-      const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--verbose'];
+      env.CCD_PERMISSION = perm;
+      env.CCD_APPROVED_TOOLS = JSON.stringify(approvedTools || []);
+      env.CCD_ALWAYS_TOOLS = JSON.stringify(s.alwaysApproved || []);
+      const hookCmd = `node ${JSON.stringify(path.join(__dirname, 'permission-hook.js'))}`;
+      const settings = { hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: hookCmd, timeout: 10 }] }] } };
+      const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--verbose',
+        '--settings', JSON.stringify(settings)];
+      if (resumeId) args.push('--resume', resumeId);
       if (db.byok.model) args.push('--model', db.byok.model);
       const permMode = mode === 'plan' ? 'plan'
-        : permission === 'bypass' || approved ? 'bypassPermissions' : 'acceptEdits';
+        : perm === 'bypass' ? 'bypassPermissions'
+        : perm === 'ask' ? 'default' : 'acceptEdits';
       args.push('--permission-mode', permMode);
+      if (perm === 'auto' && mode !== 'plan')
+        args.push('--allowedTools', 'Read,Edit,Write,Glob,Grep,TodoWrite,WebSearch,WebFetch');
+      if (approved && approvedTools && approvedTools.length)
+        args.push('--allowedTools', [...new Set(approvedTools.map((t) => t.name))].join(','));
       fs.mkdirSync(wsDir(s.id), { recursive: true });
       // stdin ditutup eksplisit (/dev/null): tanpa warning 3 detik.
       const child = spawn(CLAUDE_BIN, args, {
         cwd: wsDir(s.id), env, timeout: 15 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'],
       });
       let buf = '', full = '', thoughts = '', usage = null, resultUsage = null, cost = null;
+      let claudeSessionId = resumeId || null; const deniedTools = [];
       let usageSeq = 0, sawResult = false, resultFailed = false;
       const usageByMessage = new Map();
       const tools = [];
@@ -1019,6 +1038,12 @@ const server = http.createServer(async (req, res) => {
               const clean = cleanNoise(txt).slice(0, 4000);
               const tool = tools.find((t) => t.id === block.tool_use_id);
               if (tool) { tool.result = clean; tool.isError = !!block.is_error; }
+              if (PERM_DENIED.test(clean)) {
+                const name = tool ? tool.name : ((/use\s+(\w+)/.exec(clean) || [])[1] || 'Tool');
+                const input = tool ? tool.input : {};
+                if (!deniedTools.some((d) => JSON.stringify(d) === JSON.stringify(approvalKey(name, input))))
+                  deniedTools.push(approvalKey(name, input));
+              }
               const toolDuration = toolStartedAt.has(block.tool_use_id)
                 ? Date.now() - toolStartedAt.get(block.tool_use_id) : null;
               addStep('tool_result',
@@ -1042,6 +1067,7 @@ const server = http.createServer(async (req, res) => {
         } else if (ev.type === 'system' && ev.subtype === 'init') {
           addStep('session_ready', 'Claude Code siap',
             `Model ${ev.model || db.byok.model || 'default provider'}${ev.cwd ? ' · workspace ' + ev.cwd : ''}`, 'success');
+          claudeSessionId = ev.session_id || claudeSessionId;
           send('init', { model: ev.model || db.byok.model, sessionId: ev.session_id });
         } else if (ev.type === 'system' && ev.subtype) {
           addStep('system', 'Event sistem: ' + ev.subtype, ev.message || ev.detail || '', 'info');
@@ -1076,9 +1102,24 @@ const server = http.createServer(async (req, res) => {
             failed ? 'error' : 'success', durationMs);
         }
         const finalUsage = resultUsage || usage;
+        let pending = null;
+        if (deniedTools.length && !(approvalDepth > 0) && perm !== 'bypass') {
+          pending = {
+            id: crypto.randomBytes(6).toString('hex'), prompt, mode, permission: perm,
+            tools: deniedTools, resumeId: claudeSessionId, t: new Date().toISOString(), status: 'pending',
+          };
+          s.pendingApprovals = (s.pendingApprovals || []).filter((x) => x.status === 'pending').slice(-4);
+          s.pendingApprovals.push(pending);
+          addStep('approval', 'Perlu persetujuanmu untuk tool',
+            deniedTools.map((t) => t.name + (t.command ? ': ' + t.command : t.url ? ': ' + t.url : t.query ? ': ' + t.query : '')).join(' · '), 'error');
+          if (!full.trim()) full = 'Claude berhenti karena tool butuh izinmu. Pilih Setujui sekali, Selalu di sesi ini, atau Tolak pada kartu approval di bawah.';
+          send('approval_required', { pendingId: pending.id, tools: deniedTools, permission: perm });
+        } else if (deniedTools.length && approvalDepth > 0) {
+          full += '\n\nTool tetap ditolak sesudah approval, tidak diulang lagi biar token tidak kebakar loop. Cek mode izin di Pengaturan (Auto aman direkomendasikan).';
+        }
         const meta = {
           role: 'assistant', text: full, thoughts, steps, tools,
-          usage: finalUsage, cost, model: db.byok.model,
+          usage: finalUsage, cost, model: db.byok.model, permission: perm, pendingApprovalId: pending ? pending.id : null,
           durationMs, t: new Date().toISOString(),
         };
         s.messages.push(meta);
@@ -1090,7 +1131,50 @@ const server = http.createServer(async (req, res) => {
       child.on('error', (e) => finish(null, e.message));
       child.on('close', (code) => finish(code));
       req.on('close', () => { if (!closed) { clientClosed = true; child.kill('SIGTERM'); } });
-      return;
+    };
+    const mPrompt = /^\/api\/sessions\/([a-f0-9]+)\/prompt$/.exec(p);
+    if (mPrompt && req.method === 'POST') {
+      const s = db.sessions.find((x) => x.id === mPrompt[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      const { prompt, mode, permission, approved, attachments } = await body(req);
+      if (!prompt) return json(res, 400, { error: 'Prompt kosong.' });
+      if (!db.byok) return json(res, 503, { error: 'API key belum diisi. Isi BYOK di Pengaturan dulu, jangan tempel key di chat.' });
+      if (DESTRUCTIVE.test(prompt) && !approved && permission !== 'bypass')
+        return json(res, 403, { error: 'approval_required', detail: 'Prompt mengandung perintah destruktif. Setujui lewat approval card untuk menjalankan.' });
+      return runPrompt(s, { prompt, mode, permission, approved, attachments,
+        approvedTools: approved ? [{ name: 'Bash' }] : [], approvalDepth: 0 });
+    }
+    const mApproval = /^\/api\/sessions\/([a-f0-9]+)\/approval$/.exec(p);
+    if (mApproval && req.method === 'POST') {
+      const s = db.sessions.find((x) => x.id === mApproval[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      const { pendingId, action } = await body(req);
+      const pending = (s.pendingApprovals || []).find((x) => x.id === pendingId && x.status === 'pending');
+      if (!pending) return json(res, 404, { error: 'Approval tidak ditemukan / sudah diputuskan.' });
+      if (!db.byok) return json(res, 503, { error: 'API key belum diisi.' });
+      if (action === 'reject') {
+        pending.status = 'rejected'; saveDb(db); audit('approval_reject', s.id);
+        return json(res, 200, { ok: true, rejected: true });
+      }
+      if (!['once', 'always'].includes(action)) return json(res, 400, { error: 'Aksi approval tidak dikenal.' });
+      pending.status = action === 'always' ? 'approved_always' : 'approved_once';
+      if (action === 'always') {
+        s.alwaysApproved = s.alwaysApproved || [];
+        for (const t of pending.tools) {
+          const k = alwaysKey(t.name, t);
+          if (!s.alwaysApproved.includes(k)) s.alwaysApproved.push(k);
+        }
+      }
+      saveDb(db); audit('approval_' + action, s.id + ' ' + pending.tools.map((t) => t.name).join(','));
+      const toolList = pending.tools.map((t) => t.name + (t.command ? ' `' + t.command + '`' : t.url ? ' ' + t.url : t.query ? ' "' + t.query + '"' : '')).join(', ');
+      const cont = 'Pemilik sudah menyetujui tool berikut: ' + toolList +
+        '. Lanjutkan tugas sebelumnya dari titik berhenti, jangan ulangi langkah yang sudah selesai, dan selesaikan jawabannya.';
+      return runPrompt(s, {
+        prompt: pending.resumeId ? cont : pending.prompt + '\n\n' + cont,
+        displayPrompt: null, mode: pending.mode, permission: pending.permission,
+        approved: true, attachments: [], approvedTools: pending.tools,
+        approvalDepth: 1, resumeId: pending.resumeId,
+      });
     }
     return json(res, 404, { error: 'Endpoint tidak ada.' });
   }
@@ -1106,4 +1190,4 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module)
   server.listen(PORT, '0.0.0.0', () => console.log(`claude-code-diremotin listen ${PORT}`));
-module.exports = { cleanNoise, usageOf, addUsage, compactStepText, toolTarget, NOISE, zipCreate, zipParse, crc32 };
+module.exports = { cleanNoise, usageOf, addUsage, compactStepText, toolTarget, NOISE, zipCreate, zipParse, crc32, PERM_DENIED, approvalKey, alwaysKey };

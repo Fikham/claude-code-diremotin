@@ -463,6 +463,7 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
             </div>
             <label for="modelSelect" style="position:absolute;left:-9999px">Model dan provider</label>
             <select id="modelSelect" class="model-select"></select>
+            <button type="button" class="btn" id="permChip" title="Mode izin tool. Klik untuk ganti di Pengaturan">🛡 Izin: Auto</button>
             <span class="spacer"></span>
             <button type="button" class="send-btn hidden" id="btnStop" aria-label="Hentikan streaming jawaban">■</button>
             <button type="submit" class="send-btn" id="btnSend" aria-label="Kirim prompt">↑</button>
@@ -497,7 +498,7 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
         </table></div></section>
         <section><h3>Keamanan &amp; izin</h3><div class="grid2">
           <div class="info-card"><h4>Auth &amp; BYOK</h4><ul><li>Cloudflare Access email pemilik + login pemilik aplikasi.</li><li>Key terenkripsi at-rest, tidak tampil di frontend/log.</li><li>Provider Keybit Anthropic-compatible, model bisa diganti di composer.</li></ul></div>
-          <div class="info-card"><h4>Mode izin</h4><ul><li><strong>Ask/Auto</strong> — prompt destruktif berhenti di approval card.</li><li><strong>Bypass</strong> — tanpa jeda, tetap audit log.</li><li>Terminal mini menolak perintah destruktif.</li></ul></div>
+          <div class="info-card"><h4>Mode izin</h4><ul><li><strong>Auto aman (default)</strong> — Read/Edit workspace, WebSearch/WebFetch, Bash baca-saja/curl GET publik auto-approve lewat PreToolUse hook.</li><li><strong>Ask</strong> — kartu Setujui sekali/Selalu sesi/Tolak, klik melanjutkan sesi Claude (--resume).</li><li><strong>Bypass</strong> — tanpa jeda atas pilihan eksplisit pemilik; SSRF privat/metadata tetap diblokir, destruktif di Auto/Ask tetap approval.</li></ul></div>
           <div class="info-card"><h4>Token &amp; langkah Claude</h4><ul><li>Usage input/output/cache kumulatif selama streaming, final dari result provider.</li><li>Thoughts asli tampil bila provider mengirim thinking block; bila tidak, timeline langkah nyata tetap update realtime.</li><li>Total token sesi di chip header.</li></ul></div>
           <div class="info-card"><h4>Belum aktif (jujur)</h4><ul><li>Demo client terpisah belum dibuat.</li><li>Sandbox container per sesi belum; workspace folder per sesi.</li><li>Sisa kuota provider belum terbaca dari API Keybit.</li></ul></div>
         </div></section>
@@ -538,7 +539,9 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
         <button type="button" data-perm="auto">Auto</button>
         <button type="button" data-perm="bypass">Bypass</button>
       </div>
-      <p class="hint">Ask/Auto: prompt destruktif berhenti di approval card. Bypass: tanpa jeda, audit log tetap jalan.</p></div>
+      <p class="hint"><strong>Auto (direkomendasikan):</strong> baca/edit file workspace, WebSearch, WebFetch, dan Bash baca-saja/curl GET publik langsung jalan tanpa kartu. Perintah destruktif (rm -rf, git push, publish) tetap berhenti di kartu approval.<br>
+      <strong>Ask:</strong> setiap tool berhenti, muncul kartu Setujui sekali / Selalu di sesi ini / Tolak, kliknya melanjutkan sesi.<br>
+      <strong>Bypass:</strong> semua tool jalan tanpa jeda termasuk destruktif. Hanya untuk sesi yang kamu awasi penuh. URL privat/metadata (SSRF) tetap diblokir di semua mode.</p></div>
     <div class="field"><label>Sisa kuota provider</label>
       <p class="hint" style="margin-top:0">Belum terbaca dari API Keybit. Token terpakai per jawaban dan total sesi tampil di bubble dan chip header.</p></div>
   </div>
@@ -738,9 +741,18 @@ setTheme(localStorage.getItem('ccd-theme')||'default');
 function setMode(m){mode=m;localStorage.setItem('ccd-mode',m);
   $('modePlan').setAttribute('aria-pressed',m==='plan');$('modeBuild').setAttribute('aria-pressed',m==='build');}
 $('modePlan').onclick=()=>setMode('plan');$('modeBuild').onclick=()=>setMode('build');setMode(mode);
+const PERM_LABEL={ask:'Ask — tanya dulu',auto:'Auto aman',bypass:'Bypass ⚠'};
 function setPerm(p){permission=p;localStorage.setItem('ccd-perm',p);
-  document.querySelectorAll('#permSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.perm===p));}
-document.querySelectorAll('#permSeg button').forEach(b=>b.onclick=()=>setPerm(b.dataset.perm));setPerm(permission);
+  document.querySelectorAll('#permSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.perm===p));
+  const chip=$('permChip');if(chip)chip.textContent='🛡 Izin: '+PERM_LABEL[p];
+  const pl=$('providerLabel');
+  if(pl&&status&&status.byokSet)pl.innerHTML=esc(status.providerLabel||status.provider)+'<br>'+esc(status.model||'')+' · izin: '+PERM_LABEL[p];}
+document.querySelectorAll('#permSeg button').forEach(b=>b.onclick=()=>{
+  if(b.dataset.perm==='bypass'&&permission!=='bypass'
+    &&!confirm('Bypass: semua tool jalan tanpa kartu approval, termasuk perintah destruktif dan git push. URL privat tetap diblokir. Yakin aktifkan Bypass?'))return;
+  setPerm(b.dataset.perm);notice('Mode izin: '+PERM_LABEL[permission]+'. Berlaku mulai prompt berikutnya.');});
+setPerm(permission);
+$('permChip').onclick=()=>openSettings(true);
 async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});
   const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(d.detail||d.error||r.status);e.code=d.error;throw e}return d}
 function notice(t){$('notice').textContent=t||''}
@@ -1232,6 +1244,84 @@ async function renderDrawer(){
     }
   }catch(e){body.innerHTML='<p style="color:var(--hot)">'+esc(e.message)+'</p>'}
 }
+function approvalCard(bubble,data){
+  const card=document.createElement('section');card.className='block-card approval';
+  const lines=(data.tools||[]).map(t=>t.name+(t.command?': '+t.command:t.url?': '+t.url:t.query?': '+t.query:'')).join('\n');
+  card.innerHTML=`<div class="block-head">🛡 Claude perlu izinmu<span class="spacer"></span><span class="session-meta">mode ${esc((data.permission||permission).toUpperCase())}</span></div>
+    <pre class="block-body">${esc(lines)}</pre>
+    <p class="hint" style="padding:0 14px">Setujui sekali hanya tool persis ini. Selalu di sesi ini mengizinkan tool yang sama selama sesi ini. Sesudah klik, Claude melanjutkan dari titik berhenti.</p>
+    <div class="approval-actions">
+      <button type="button" class="btn primary" data-act="once">✓ Setujui sekali</button>
+      <button type="button" class="btn" data-act="always">✓✓ Selalu di sesi ini</button>
+      <button type="button" class="btn" data-act="reject">✕ Tolak</button></div>`;
+  bubble.appendChild(card);
+  card.querySelectorAll('button').forEach(btn=>btn.onclick=async()=>{
+    const act=btn.dataset.act;
+    card.querySelectorAll('button').forEach(b=>b.disabled=true);
+    if(act==='reject'){
+      try{await api('/api/sessions/'+activeId+'/approval',{method:'POST',
+        body:JSON.stringify({pendingId:data.pendingId,action:'reject'})});}catch(e){}
+      card.querySelector('.approval-actions').innerHTML='<span class="session-meta">✕ ditolak — Claude tidak melanjutkan tool itu</span>';
+      return;
+    }
+    card.querySelector('.approval-actions').innerHTML='<span class="session-meta">✓ disetujui ('+(act==='always'?'selalu di sesi ini':'sekali')+') — Claude melanjutkan…</span>';
+    await streamApproval(data.pendingId,act);
+  });
+  $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
+  return card;
+}
+async function streamApproval(pendingId,action){
+  const draft={role:'assistant',text:'',thoughts:'',steps:[],tools:[],usage:null,model:status?status.model:''};
+  messages.push(draft);renderMessages();
+  const bubble=$('messages').lastElementChild;
+  const textEl=bubble.querySelector('.assistant-text');textEl.classList.add('cursor');
+  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');
+  abortCtl=new AbortController();const started=Date.now();
+  const liveMeta=()=>{const panel=bubble.querySelector('.meta-panel');
+    panel.innerHTML=metaPanelInner({...draft,durationMs:Date.now()-started});
+    bubble.querySelector('.tool-cards').innerHTML=draft.tools.map(toolCard).join('');
+    let chip=bubble.querySelector('.token-chip');
+    if(draft.usage&&!chip){chip=document.createElement('span');chip.className='status-chip token-chip';
+      bubble.querySelector('.assistant-head').insertBefore(chip,bubble.querySelector('.spacer'));}
+    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';};
+  try{
+    const r=await fetch('/api/sessions/'+activeId+'/approval',{method:'POST',
+      headers:{'Content-Type':'application/json'},signal:abortCtl.signal,
+      body:JSON.stringify({pendingId,action})});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.detail||d.error||r.status);}
+    await readSse(r,draft,bubble,textEl,liveMeta);
+  }catch(err){
+    if(err.name!=='AbortError'){draft.text=(draft.text?draft.text+'\n':'')+'Gagal melanjutkan approval: '+err.message;
+      textEl.innerHTML=renderMarkdown(draft.text);}
+  }finally{streaming=false;textEl.classList.remove('cursor');
+    $('btnSend').classList.remove('hidden');$('btnStop').classList.add('hidden');
+    await loadSessions(true).catch(()=>{});}
+}
+async function readSse(r,draft,bubble,textEl,liveMeta){
+  const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+  while(true){const{done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
+    let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
+      const ev=/event: (\w+)/.exec(chunk)?.[1];
+      let data={};try{data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}')}catch{}
+      if(ev==='step'){const j=draft.steps.findIndex(x=>x.id===data.id);
+        if(j>=0)draft.steps[j]=data;else draft.steps.push(data);liveMeta();}
+      else if(ev==='text'){draft.text+=data.text;textEl.innerHTML=renderMarkdown(draft.text);}
+      else if(ev==='thought'){draft.thoughts+=data.text;liveMeta();}
+      else if(ev==='tool'){draft.tools.push(data);liveMeta();}
+      else if(ev==='tool_result'){const t=draft.tools.find(x=>x.id===data.id);
+        if(t){t.result=data.text;t.isError=!!data.isError;}liveMeta();}
+      else if(ev==='usage'||ev==='result'){if(data.usage)draft.usage=data.usage;liveMeta();}
+      else if(ev==='approval_required'){approvalCard(bubble,data);}
+      else if(ev==='stderr'||ev==='error'){draft.text+='\n['+(data.text||data.error)+']';textEl.innerHTML=renderMarkdown(draft.text);}
+      else if(ev==='done'){if(data.usage)draft.usage=data.usage;
+        if(data.thoughts!==undefined)draft.thoughts=data.thoughts;
+        if(Array.isArray(data.steps))draft.steps=data.steps;
+        if(Array.isArray(data.tools))draft.tools=data.tools;
+        draft.durationMs=data.durationMs;draft.model=data.model;liveMeta();
+        if(data.totals)updateTokenChip(data.totals);}
+      $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
+    }}
+}
 async function sendPrompt(prompt,approved){
   notice('');
   messages.push({role:'user',text:prompt,attachments:[...attachments]});
@@ -1274,28 +1364,7 @@ async function sendPrompt(prompt,approved){
       }
       throw new Error(d.detail||d.error||r.status);}
     attachments=[];renderAttachments();
-    const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
-    while(true){const{done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
-      let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
-        const ev=/event: (\w+)/.exec(chunk)?.[1];
-        let data={};try{data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}')}catch{}
-        if(ev==='step'){const i=draft.steps.findIndex(x=>x.id===data.id);
-          if(i>=0)draft.steps[i]=data;else draft.steps.push(data);liveMeta();}
-        else if(ev==='text'){draft.text+=data.text;textEl.innerHTML=renderMarkdown(draft.text);}
-        else if(ev==='thought'){draft.thoughts+=data.text;liveMeta();}
-        else if(ev==='tool'){draft.tools.push(data);liveMeta();}
-        else if(ev==='tool_result'){const t=draft.tools.find(x=>x.id===data.id);
-          if(t){t.result=data.text;t.isError=!!data.isError;}liveMeta();}
-        else if(ev==='usage'||ev==='result'){if(data.usage)draft.usage=data.usage;liveMeta();}
-        else if(ev==='stderr'||ev==='error'){draft.text+='\n['+(data.text||data.error)+']';textEl.innerHTML=renderMarkdown(draft.text);}
-        else if(ev==='done'){if(data.usage)draft.usage=data.usage;
-          if(data.thoughts!==undefined)draft.thoughts=data.thoughts;
-          if(Array.isArray(data.steps))draft.steps=data.steps;
-          if(Array.isArray(data.tools))draft.tools=data.tools;
-          draft.durationMs=data.durationMs;draft.model=data.model;liveMeta();
-          if(data.totals)updateTokenChip(data.totals);}
-        $('chatScroll').scrollTop=$('chatScroll').scrollHeight;
-      }}
+    await readSse(r,draft,bubble,textEl,liveMeta);
   }catch(err){
     if(err.name==='AbortError'){draft.text+='\n\n— dihentikan —';textEl.innerHTML=renderMarkdown(draft.text);}
     else{draft.text=(draft.text?draft.text+'\n':'')+'Gagal: '+err.message;textEl.innerHTML=renderMarkdown(draft.text);}
