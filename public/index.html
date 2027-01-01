@@ -321,6 +321,21 @@ code.inline, td code { font-family:var(--mono); font-size:13px; background:var(-
 <style>
 .hidden{display:none!important}
 .meta-panel[hidden]{display:none!important}
+.meta-region{display:flex;flex-direction:column;gap:10px;min-width:0}
+.meta-region[hidden]{display:none!important}
+.assistant-head{min-width:0}
+.assistant-name{white-space:nowrap}
+.assistant-head .token-chip{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:640px){
+  .topbar{gap:4px;padding-left:6px;padding-right:6px}
+  .topbar .spacer{display:none}
+  #tokenChip{font-size:11px;flex:1 1 auto;min-width:0;max-width:124px;overflow:hidden;text-overflow:ellipsis;justify-content:center}
+  .topbar .pill-btn{padding:0 9px}
+  #tabBackend{padding:0 9px}
+  .assistant-head{gap:6px}
+  .assistant-head .spacer{display:none}
+  .assistant-head .token-chip{flex:1 1 auto;max-width:132px;justify-content:center}
+}
 .topbar{flex-wrap:nowrap}
 @media (max-width:1150px){#liveChip{display:none}}
 .token-chip{font-family:var(--mono);font-size:12.5px}
@@ -625,7 +640,7 @@ const fmt=n=>Number(n||0).toLocaleString('id-ID');
 let status=null,sessions=[],activeId=null,messages=[],mode=localStorage.getItem('ccd-mode')||'build';
 let permission=localStorage.getItem('ccd-perm')||'auto';
 let attachments=[],attachPreviews={},abortCtl=null,streaming=false,sessionQuery='',showArchived=false;
-const openMetaPanels=new Set();
+const manualMetaPanels=new Map();let metaSessionId=null;
 let replyQuote=null;
 let fxOn=localStorage.getItem('ccd-fx')!=='off';
 let fxBeamTimer=null,voiceRec=null,voiceStream=null,voiceAudio=null,voiceRaf=null,voiceBase='';
@@ -654,10 +669,21 @@ function updateOrbs(bubble,draft,waiting=false){
   orbs.hidden=false;orbs.dataset.state=waiting?'waiting':orbState(draft);
   orbs.title=waiting?'Menunggu approvalmu':'Claude sedang bekerja: '+orbs.dataset.state;
 }
+function setMetaOpen(bubble,open){
+  const region=bubble&&bubble.querySelector('.meta-region');
+  const btn=bubble&&bubble.querySelector('.tri-btn');
+  if(region)region.hidden=!open;
+  if(btn){btn.setAttribute('aria-expanded',String(open));
+    btn.setAttribute('aria-label',(open?'Sembunyikan':'Tampilkan')+' langkah Claude dan detail token jawaban ini');}
+}
 function setStreamingFx(on,bubble,draft){
   setFxWorking(on);
   if(bubble){const orbs=bubble.querySelector('.thinking-orbs');if(orbs)orbs.hidden=!on;
-    if(on)updateOrbs(bubble,draft||{});}
+    if(on)updateOrbs(bubble,draft||{});
+    const manual=manualMetaPanels.get(Number(bubble.dataset.metaIndex));
+    if(manual===undefined){setMetaOpen(bubble,on);
+      if(!on)requestAnimationFrame(()=>{const sc=$('chatScroll');if(sc)sc.scrollTop=sc.scrollHeight;});}
+  }
 }
 function inlineMd(src){
   const held=[];
@@ -887,7 +913,7 @@ function renderSessions(){
   updateTokenChip();
 }
 async function loadSessions(preserveMeta=false){
-  if(!preserveMeta)openMetaPanels.clear();
+  if(!preserveMeta&&activeId!==metaSessionId){manualMetaPanels.clear();metaSessionId=activeId;}
   const r=await api('/api/sessions');sessions=r.sessions;
   if(!activeId&&sessions.length)activeId=sessions[0].id;
   if(activeId&&!sessions.find(s=>s.id===activeId))activeId=sessions[0]?.id||null;
@@ -895,7 +921,7 @@ async function loadSessions(preserveMeta=false){
   if(activeId){const d=await api('/api/sessions/'+activeId);messages=d.messages||[];
     const s=activeSession();if(s)s.totals=d.session.totals;}
   else messages=[];
-  renderMessages();renderSessions();
+  renderMessages();renderSessions();metaSessionId=activeId;
 }
 async function selectSession(id){activeId=id;showView('chat');await loadSessions();}
 $('sessionSearch').addEventListener('input',e=>{sessionQuery=e.target.value.trim().toLowerCase();renderSessions();});
@@ -962,10 +988,10 @@ function metaPanel(m,open=false){
   return `<div class="meta-panel"${open?'':' hidden'}>${metaPanelInner(m)}</div>`;
 }
 function assistantBubble(m,streamingNow,index=0){
-  const u=m.usage;const metaOpen=openMetaPanels.has(index);
-  const wrap=document.createElement('div');wrap.className='msg bubble-wrap';
+  const u=m.usage;const metaOpen=manualMetaPanels.has(index)?manualMetaPanels.get(index):!!streamingNow;
+  const wrap=document.createElement('div');wrap.className='msg bubble-wrap';wrap.dataset.metaIndex=index;
   wrap.innerHTML=`
-    <div class="assistant-head"><span class="avatar" aria-hidden="true">D</span><span>Claude Code</span>
+    <div class="assistant-head"><span class="avatar" aria-hidden="true">D</span><span class="assistant-name">Claude Code</span>
       <span class="thinking-orbs" data-state="thinking" ${streamingNow?'':'hidden'} aria-hidden="true"><i></i><i></i><i></i></span>
       <span class="session-meta">${esc(m.model||(status&&status.model)||'')}</span>
       ${u?`<span class="status-chip token-chip">⚡ ${fmt(u.total)} token</span>`:''}
@@ -976,16 +1002,16 @@ function assistantBubble(m,streamingNow,index=0){
       </button>
     </div>
     <div class="assistant-text ${streamingNow?'cursor':''}"></div>
-    <div class="tool-cards" style="display:flex;flex-direction:column;gap:10px"></div>
-    ${metaPanel(m,metaOpen)}`;
+    <div class="meta-region"${metaOpen?'':' hidden'}>
+      <div class="tool-cards" style="display:flex;flex-direction:column;gap:10px"></div>
+      ${metaPanel(m,true)}
+    </div>`;
   wrap.querySelector('.assistant-text').innerHTML=renderMarkdown(m.text||'');
   wireMsgMenu(wrap,m);
   wrap.querySelector('.tool-cards').innerHTML=(m.tools||[]).map(toolCard).join('');
   const btn=wrap.querySelector('.tri-btn');
-  btn.onclick=()=>{const panel=wrap.querySelector('.meta-panel');const open=panel.hidden;panel.hidden=!open;
-    if(open)openMetaPanels.add(index);else openMetaPanels.delete(index);
-    btn.setAttribute('aria-expanded',String(open));
-    btn.setAttribute('aria-label',(open?'Sembunyikan':'Tampilkan')+' langkah Claude dan detail token jawaban ini');};
+  btn.onclick=()=>{const region=wrap.querySelector('.meta-region');const open=region.hidden;
+    manualMetaPanels.set(index,open);setMetaOpen(wrap,open);};
   return wrap;
 }
 function renderMessages(){
