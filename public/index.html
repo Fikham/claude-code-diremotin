@@ -889,7 +889,7 @@ function renderSessions(){
   $('sessionList').innerHTML=visible.length?visible.map(s=>`
     <button type="button" class="session-item ${s.id===activeId?'active':''}" data-id="${s.id}" aria-current="${s.id===activeId}">
       <span style="min-width:0"><span class="session-title">${esc(s.title)}</span>
-      <span class="session-meta">${esc(s.project)} · ${fmt(s.totals?s.totals.total:0)} token${s.archived?' · arsip':''}</span></span>
+      <span class="session-meta">${esc(s.project)} · ${fmt(s.totals?s.totals.total:0)} token${s.archived?' · arsip':''}${s.job&&s.job.status==='running'?' · ⏳ jalan '+Math.round((s.job.elapsedMs||0)/1000)+' dtk · ⚡'+fmt(s.job.usage?s.job.usage.total:0):''}</span></span>
     </button>`).join(''):'<p style="color:var(--dim);padding:0 6px">Tidak ada sesi cocok. Buat sesi baru atau ubah pencarian/arsip.</p>';
   document.querySelectorAll('.session-item').forEach(b=>b.onclick=()=>{selectSession(b.dataset.id);
     if(innerWidth<=1100)toggleSidebar(false);});
@@ -922,6 +922,38 @@ async function loadSessions(preserveMeta=false){
     const s=activeSession();if(s)s.totals=d.session.totals;}
   else messages=[];
   renderMessages();renderSessions();metaSessionId=activeId;
+  attachRunningJob().catch(()=>{});
+}
+let attachingJob=false;
+async function attachRunningJob(){
+  if(streaming||attachingJob||!activeId)return;
+  const d=await api('/api/sessions/'+activeId+'/job').catch(()=>null);
+  const job=d&&d.job;
+  if(!job||job.status!=='running')return;
+  attachingJob=true;
+  const draft={role:'assistant',text:job.text||'',thoughts:job.thoughts||'',steps:job.steps||[],tools:job.tools||[],usage:job.usage,model:job.model};
+  messages.push(draft);renderMessages();
+  const bubble=$('messages').lastElementChild;
+  const textEl=bubble.querySelector('.assistant-text');textEl.classList.add('cursor');
+  streaming=true;$('btnSend').classList.add('hidden');$('btnStop').classList.remove('hidden');setStreamingFx(true,bubble,draft);
+  abortCtl=new AbortController();const started=Date.now()-(job.elapsedMs||0);
+  notice('⏳ Tugas background jalan sejak '+(job.startedWib||job.startedAt)+' WIB — nyambung lagi, tidak mulai ulang.');
+  const liveMeta=()=>{const panel=bubble.querySelector('.meta-panel');
+    panel.innerHTML=metaPanelInner({...draft,durationMs:Date.now()-started});
+    bubble.querySelector('.tool-cards').innerHTML=draft.tools.map(toolCard).join('');
+    let chip=bubble.querySelector('.token-chip');
+    if(draft.usage&&!chip){chip=document.createElement('span');chip.className='status-chip token-chip';
+      bubble.querySelector('.assistant-head').insertBefore(chip,bubble.querySelector('.spacer'));}
+    if(chip&&draft.usage)chip.textContent='⚡ '+fmt(draft.usage.total)+' token';updateOrbs(bubble,draft);};
+  liveMeta();
+  try{
+    const r=await fetch('/api/sessions/'+activeId+'/job/stream',{signal:abortCtl.signal});
+    if(!r.ok)throw new Error(r.status);
+    await readSse(r,draft,bubble,textEl,liveMeta);
+  }catch(err){ if(err.name!=='AbortError')notice('Sambungan job putus, tugas tetap jalan di server. Buka lagi sesi ini buat nyambung.'); }
+  finally{attachingJob=false;streaming=false;setStreamingFx(false,bubble,draft);textEl.classList.remove('cursor');
+    $('btnSend').classList.remove('hidden');$('btnStop').classList.add('hidden');
+    await loadSessions(true).catch(()=>{});}
 }
 async function selectSession(id){activeId=id;showView('chat');await loadSessions();}
 $('sessionSearch').addEventListener('input',e=>{sessionQuery=e.target.value.trim().toLowerCase();renderSessions();});
@@ -1462,7 +1494,10 @@ async function readSse(r,draft,bubble,textEl,liveMeta){
     let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
       const ev=/event: (\w+)/.exec(chunk)?.[1];
       let data={};try{data=JSON.parse(/data: (.*)/s.exec(chunk)?.[1]||'{}')}catch{}
-      if(ev==='step'){const j=draft.steps.findIndex(x=>x.id===data.id);
+      if(ev==='job_snapshot'&&data.job){draft.text=data.job.text||draft.text;draft.thoughts=data.job.thoughts||'';
+        draft.steps=data.job.steps||[];draft.tools=data.job.tools||[];draft.usage=data.job.usage||draft.usage;
+        textEl.innerHTML=renderMarkdown(draft.text);liveMeta();}
+      else if(ev==='step'){const j=draft.steps.findIndex(x=>x.id===data.id);
         if(j>=0)draft.steps[j]=data;else draft.steps.push(data);liveMeta();}
       else if(ev==='text'){draft.text+=data.text;textEl.innerHTML=renderMarkdown(draft.text);}
       else if(ev==='thought'){draft.thoughts+=data.text;liveMeta();}
@@ -1583,7 +1618,8 @@ async function startVoice(){
   catch(e){notice('Dikte gagal dimulai di browser ini.');stopVoice();}
 }
 $('btnVoice').onclick=()=>{if(voiceRec||voiceStream)stopVoice();else startVoice();};
-$('btnStop').onclick=()=>{if(abortCtl)abortCtl.abort();};
+$('btnStop').onclick=async()=>{try{await api('/api/sessions/'+activeId+'/job/stop',{method:'POST'});}catch(e){}
+  if(abortCtl)abortCtl.abort();};
 $('btnQuoteCancel').onclick=()=>{clearReplyQuote();$('prompt').focus();};
 const SLASH=[
   ['/help','Daftar slash command'],

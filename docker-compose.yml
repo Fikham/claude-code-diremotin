@@ -17,6 +17,8 @@ services:
       - ./permission-hook.js:/app/permission-hook.js:ro
       - ./public:/app/public:ro
       - ./data:/data
+      - /home/fik/apps/brain/vault/diremotin:/brain/diremotin
+      - /home/fik/apps/brain/vault/devlog:/brain/devlog
       - /home/fik/.local/share/claude:/opt/claude:ro
     user: "1000:1000"
     mem_limit: 768m

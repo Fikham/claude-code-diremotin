@@ -387,6 +387,84 @@ function copyWorkspace(srcId, dstId) {
   return entries.length;
 }
 
+// ---------- Job background: tugas jalan di server, lepas dari koneksi browser ----------
+// Ditinggal/close Chrome tidak membunuh Claude; buka lagi di HP/braindead = attach ulang.
+// Status persisten data/jobs.json + cermin Brain tugas-jalan.md biar sesi baru tahu tugas menggantung.
+const JOBS_FILE = path.join(DATA, 'jobs.json');
+const BRAIN_CODE_DIR = process.env.BRAIN_CODE_DIR || '/brain/diremotin/code-brain';
+const BRAIN_DEVLOG_DIR = process.env.BRAIN_DEVLOG_DIR || '/brain/devlog';
+let jobs = [];
+try { jobs = JSON.parse(fs.readFileSync(JOBS_FILE, 'utf8')); } catch { jobs = []; }
+for (const j of jobs) if (j.status === 'running') { j.status = 'interrupted'; j.endedAt = j.updatedAt || j.startedAt; j.note = 'Server restart saat tugas jalan.'; }
+const liveJobs = new Map(); // sessionId -> job (dengan child + subscribers, tidak diserialisasi)
+function wib(iso) {
+  try { return new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false }); }
+  catch { return String(iso || '-'); }
+}
+function jobPublic(j, full = false) {
+  if (!j) return null;
+  const end = j.endedAt ? Date.parse(j.endedAt) : Date.now();
+  const out = {
+    id: j.id, sessionId: j.sessionId, sessionTitle: j.sessionTitle || '', status: j.status,
+    prompt: j.prompt, mode: j.mode, permission: j.permission, model: j.model,
+    startedAt: j.startedAt, startedWib: wib(j.startedAt), updatedAt: j.updatedAt, endedAt: j.endedAt || null,
+    elapsedMs: Math.max(0, end - Date.parse(j.startedAt)), durationMs: j.durationMs || null,
+    usage: j.usage || null, pendingApprovalId: j.pendingApprovalId || null, note: j.note || null,
+    stepCount: (j.steps || []).length,
+    lastStep: (j.steps || []).length ? j.steps[j.steps.length - 1] : null,
+  };
+  if (full) { out.text = j.text || ''; out.thoughts = j.thoughts || ''; out.steps = j.steps || []; out.tools = j.tools || []; }
+  return out;
+}
+function saveJobs() {
+  try {
+    const clean = jobs.slice(0, 50).map((j) => ({ ...j, child: undefined, subscribers: undefined,
+      text: String(j.text || '').slice(0, 200000), thoughts: String(j.thoughts || '').slice(0, 50000) }));
+    fs.writeFileSync(JOBS_FILE, JSON.stringify(clean, null, 2), { mode: 0o600 });
+  } catch { /* jobs.json gagal tulis tidak boleh membunuh tugas */ }
+}
+let brainJobsTimer = null;
+function writeBrainJobs() {
+  try {
+    if (!fs.existsSync(BRAIN_CODE_DIR)) return;
+    const lines = ['# Tugas Claude Code Diremotin — status jalan', '',
+      'Diperbarui otomatis server tiap langkah besar. Sesi baru WAJIB baca file ini sebelum bilang tidak tahu tugas menggantung.',
+      'Terakhir: ' + wib(new Date().toISOString()) + ' WIB', ''];
+    const running = jobs.filter((j) => j.status === 'running');
+    lines.push('## Sedang jalan (' + running.length + ')');
+    if (!running.length) lines.push('- Tidak ada tugas jalan.');
+    for (const j of running) lines.push('- [' + j.id + '] sesi ' + j.sessionId + ' "' + (j.sessionTitle || '') + '" mulai ' +
+      wib(j.startedAt) + ' WIB, jalan ' + Math.round((Date.now() - Date.parse(j.startedAt)) / 1000) + ' dtk, token ' +
+      (j.usage ? j.usage.total : 0) + ', mode ' + j.mode + ', prompt: ' + j.prompt);
+    lines.push('', '## Terakhir selesai/gagal');
+    for (const j of jobs.filter((x) => x.status !== 'running').slice(0, 10))
+      lines.push('- [' + j.id + '] ' + j.status + ' sesi ' + j.sessionId + ' mulai ' + wib(j.startedAt) + ' WIB, durasi ' +
+        Math.round((j.durationMs || 0) / 1000) + ' dtk, token ' + (j.usage ? j.usage.total : 0) + ', prompt: ' + j.prompt);
+    fs.writeFileSync(path.join(BRAIN_CODE_DIR, 'tugas-jalan.md'), lines.join('\n') + '\n');
+  } catch { /* Brain tidak termount di lokal */ }
+}
+function touchJob(j, force = false) {
+  j.updatedAt = new Date().toISOString();
+  const now = Date.now();
+  if (force || !j._savedAt || now - j._savedAt > 2000) { j._savedAt = now; saveJobs(); writeBrainJobs(); }
+}
+function appendBrainJobLog(j) {
+  try {
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+    const line = '- Job ' + j.id + ' ' + j.status + ' sesi ' + j.sessionId + ' mulai ' + wib(j.startedAt) +
+      ' WIB durasi ' + Math.round((j.durationMs || 0) / 1000) + ' dtk token ' + (j.usage ? j.usage.total : 0) +
+      ' mode ' + j.mode + ' prompt: ' + j.prompt + '\n';
+    if (fs.existsSync(BRAIN_DEVLOG_DIR)) fs.appendFileSync(path.join(BRAIN_DEVLOG_DIR, day + '.md'),
+      '\n## Job background Claude Code (' + wib(j.endedAt || j.updatedAt) + ' WIB)\n' + line);
+    const idx = path.join(BRAIN_CODE_DIR, 'sesi-index.md');
+    if (fs.existsSync(idx)) fs.appendFileSync(idx,
+      '\n- ' + day + ' job-' + j.id + ' ' + j.status + ' kata kunci: job background tugas jalan ' + j.sessionId +
+      ' — ' + j.prompt + ' (durasi ' + Math.round((j.durationMs || 0) / 1000) + ' dtk, token ' +
+      (j.usage ? j.usage.total : 0) + ', status di tugas-jalan.md)\n');
+  } catch { /* log Brain gagal tidak membunuh tugas */ }
+}
+saveJobs(); writeBrainJobs();
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -395,7 +473,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {
       ok: true, app: 'claude-code-diremotin', stage: 2,
       claude: await claudeVersion(),
-      ownerSetup: !!db.owner, byokSet: !!db.byok,
+      ownerSetup: !!db.owner, byokSet: !!db.byok, jobsRunning: liveJobs.size,
       provider: db.byok ? db.byok.provider : null,
       providerLabel: db.byok && PROVIDERS[db.byok.provider] ? PROVIDERS[db.byok.provider].label : null,
       model: db.byok ? db.byok.model : null,
@@ -497,6 +575,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { sessions: db.sessions.map((s) => ({
         id: s.id, title: s.title, project: s.project || 'workspace', createdAt: s.createdAt, archived: !!s.archived,
         totals: sessionTotals(s), messageCount: (s.messages || []).length,
+        job: jobPublic(jobs.find((j) => j.sessionId === s.id) || null),
       })) });
     }
     if (p === '/api/sessions' && req.method === 'POST') {
@@ -512,7 +591,7 @@ const server = http.createServer(async (req, res) => {
     if (mSess && req.method === 'GET') {
       const s = db.sessions.find((x) => x.id === mSess[1]);
       if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
-      return json(res, 200, { session: { id: s.id, title: s.title, project: s.project, createdAt: s.createdAt, archived: !!s.archived, totals: sessionTotals(s) }, messages: s.messages });
+      return json(res, 200, { session: { id: s.id, title: s.title, project: s.project, createdAt: s.createdAt, archived: !!s.archived, totals: sessionTotals(s) }, messages: s.messages, job: jobPublic(jobs.find((j) => j.sessionId === s.id) || null, true) });
     }
     if (mSess && req.method === 'DELETE') {
       db.sessions = db.sessions.filter((x) => x.id !== mSess[1]);
@@ -919,9 +998,59 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    const mJob = /^\/api\/sessions\/([a-f0-9]+)\/job(?:\/(stream|stop))?$/.exec(p);
+    if (p === '/api/jobs' && req.method === 'GET')
+      return json(res, 200, { jobs: jobs.slice(0, 20).map((j) => jobPublic(j)), running: liveJobs.size });
+    if (mJob) {
+      const s = db.sessions.find((x) => x.id === mJob[1]);
+      if (!s) return json(res, 404, { error: 'Sesi tidak ditemukan.' });
+      const job = jobs.find((j) => j.sessionId === s.id) || null;
+      if (!mJob[2] && req.method === 'GET') return json(res, 200, { job: jobPublic(job, true) });
+      if (mJob[2] === 'stop' && req.method === 'POST') {
+        const live = liveJobs.get(s.id);
+        if (!live) return json(res, 200, { ok: true, stopped: false, note: 'Tidak ada tugas jalan di sesi ini.' });
+        live.stopRequested = true; touchJob(live, true);
+        if (live.child) live.child.kill('SIGTERM');
+        audit('job_stop', s.id + ' ' + live.id);
+        return json(res, 200, { ok: true, stopped: true, job: jobPublic(live) });
+      }
+      if (mJob[2] === 'stream' && req.method === 'GET') {
+        if (!job) return json(res, 404, { error: 'Belum ada job di sesi ini.' });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+        const sendOne = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+        sendOne('job_snapshot', { job: jobPublic(job, true) });
+        const live = liveJobs.get(s.id);
+        if (!live || live.id !== job.id) {
+          sendOne('done', { code: job.status === 'done' ? 0 : 1, usage: job.usage, durationMs: job.durationMs,
+            model: job.model, thoughts: job.thoughts || '', steps: job.steps || [], tools: job.tools || [], job: jobPublic(job) });
+          return res.end();
+        }
+        live.subscribers.add(res);
+        req.on('close', () => live.subscribers.delete(res)); // tutup browser TIDAK membunuh job
+        return;
+      }
+    }
+
     const runPrompt = (s, opts) => {
       const { prompt, mode, permission, approved, attachments, approvedTools, approvalDepth, resumeId, displayPrompt } = opts;
       const perm = ['ask', 'auto', 'bypass'].includes(permission) ? permission : 'auto';
+      const existing = liveJobs.get(s.id);
+      if (existing) { // perangkat kedua / buka lagi: attach ke job yang sama, jangan dobel jalan
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+        res.write(`event: job_snapshot\ndata: ${JSON.stringify({ job: jobPublic(existing, true) })}\n\n`);
+        existing.subscribers.add(res);
+        req.on('close', () => existing.subscribers.delete(res));
+        return;
+      }
+      const job = {
+        id: crypto.randomBytes(6).toString('hex'), sessionId: s.id, sessionTitle: s.title || '',
+        status: 'running', prompt: compactStepText(displayPrompt || prompt, 240), mode, permission: perm,
+        model: db.byok ? db.byok.model : null, startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(), endedAt: null, durationMs: null, usage: null,
+        text: '', thoughts: '', steps: [], tools: [], pendingApprovalId: null, note: null,
+        subscribers: new Set(), child: null, stopRequested: false,
+      };
+      jobs.unshift(job); jobs = jobs.slice(0, 50); liveJobs.set(s.id, job); touchJob(job, true);
 
       const started = Date.now();
       let checkpoint = null, checkpointError = null;
@@ -930,8 +1059,16 @@ const server = http.createServer(async (req, res) => {
         catch (e) { checkpointError = e; }
       }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-      const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
-      const steps = [];
+      job.subscribers.add(res);
+      req.on('close', () => job.subscribers.delete(res)); // ditinggal/close = lepas penonton, job tetap jalan di server
+      const send = (event, data) => {
+        if ((event === 'usage' || event === 'result' || event === 'done') && data && data.usage) job.usage = data.usage;
+        const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        for (const sub of job.subscribers) if (!sub.writableEnded) sub.write(payload);
+        touchJob(job);
+      };
+      send('job_snapshot', { job: jobPublic(job, true) });
+      const steps = job.steps;
       let stepSeq = 0;
       const addStep = (kind, title, detail = '', status = 'info', durationMs = null) => {
         const now = Date.now();
@@ -990,6 +1127,7 @@ const server = http.createServer(async (req, res) => {
       const child = spawn(CLAUDE_BIN, args, {
         cwd: wsDir(s.id), env, timeout: 15 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'],
       });
+      job.child = child;
       let buf = '', full = '', thoughts = '', usage = null, resultUsage = null, cost = null;
       let claudeSessionId = resumeId || null; const deniedTools = [];
       let usageSeq = 0, sawResult = false, resultFailed = false;
@@ -1014,18 +1152,18 @@ const server = http.createServer(async (req, res) => {
           }
           for (const block of ev.message.content || []) {
             if (block.type === 'text') {
-              const t = cleanNoise(block.text); full += t;
+              const t = cleanNoise(block.text); full += t; job.text = full;
               if (t.trim()) { addStep('text', 'Teks Claude', t, 'info'); send('text', { text: t }); }
             } else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
               const t = block.thinking || block.text || '';
               if (t) {
-                thoughts += t;
+                thoughts += t; job.thoughts = thoughts;
                 addStep('thinking', 'Thinking block asli diterima dari provider', t, 'info');
                 send('thought', { text: t });
               }
             } else if (block.type === 'tool_use') {
               const tool = { name: block.name, input: block.input, id: block.id };
-              tools.push(tool); toolStartedAt.set(block.id, Date.now());
+              tools.push(tool); job.tools = tools; toolStartedAt.set(block.id, Date.now());
               addStep('tool_use', 'Tool dipakai: ' + (block.name || 'Tool'), toolTarget(block.input), 'running');
               send('tool', tool);
             }
@@ -1085,7 +1223,7 @@ const server = http.createServer(async (req, res) => {
           send('stderr', { text: t.slice(0, 1000) });
         }
       });
-      let closed = false, clientClosed = false;
+      let closed = false;
       const finish = (code, errorMessage = null) => {
         if (closed) return; closed = true;
         if (buf.trim()) handleLine(buf);
@@ -1094,10 +1232,10 @@ const server = http.createServer(async (req, res) => {
           addStep('failed', 'Claude gagal dijalankan', errorMessage, 'error', durationMs);
           send('error', { error: errorMessage });
         } else if (!sawResult) {
-          const failed = clientClosed || code !== 0;
+          const failed = job.stopRequested || code !== 0;
           addStep(failed ? 'failed' : 'done',
-            clientClosed ? 'Claude dihentikan' : failed ? 'Claude gagal' : 'Claude selesai',
-            clientClosed ? 'Proses dihentikan sebelum hasil akhir diterima.'
+            job.stopRequested ? 'Claude dihentikan' : failed ? 'Claude gagal' : 'Claude selesai',
+            job.stopRequested ? 'Proses dihentikan lewat tombol Stop sebelum hasil akhir diterima.'
               : `Proses Claude Code berakhir dengan kode ${code === null ? 'tidak diketahui' : code}.`,
             failed ? 'error' : 'success', durationMs);
         }
@@ -1124,13 +1262,20 @@ const server = http.createServer(async (req, res) => {
         };
         s.messages.push(meta);
         saveDb(db); audit('prompt_done', `${s.id} exit=${code} tokens=${finalUsage ? finalUsage.total : '?'}`);
+        job.status = pending ? 'waiting_approval' : job.stopRequested ? 'stopped'
+          : (errorMessage || resultFailed || (!sawResult && code !== 0)) ? 'failed' : 'done';
+        job.endedAt = new Date().toISOString(); job.durationMs = durationMs;
+        job.usage = finalUsage; job.text = full; job.thoughts = thoughts;
+        job.pendingApprovalId = pending ? pending.id : null; job.child = null;
+        liveJobs.delete(s.id); touchJob(job, true); appendBrainJobLog(job);
         send('done', { code, usage: finalUsage, totals: sessionTotals(s), durationMs: meta.durationMs,
-          model: meta.model, thoughts, steps, tools });
-        if (!res.writableEnded) res.end();
+          model: meta.model, thoughts, steps, tools, job: jobPublic(job) });
+        for (const sub of job.subscribers) if (!sub.writableEnded) sub.end();
+        job.subscribers.clear();
       };
       child.on('error', (e) => finish(null, e.message));
       child.on('close', (code) => finish(code));
-      req.on('close', () => { if (!closed) { clientClosed = true; child.kill('SIGTERM'); } });
+      // req close ditangani di atas: hanya lepas subscriber, job background tetap jalan.
     };
     const mPrompt = /^\/api\/sessions\/([a-f0-9]+)\/prompt$/.exec(p);
     if (mPrompt && req.method === 'POST') {
