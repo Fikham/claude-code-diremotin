@@ -60,7 +60,7 @@ const PROVIDERS = {
     baseUrl: 'https://api.keybit.web.id',
     apiBaseUrl: 'https://api.keybit.web.id/v1',
     defaultModel: 'kb/deepseek-v4.1-flash',
-    models: ['kb/deepseek-v4.1-flash','kb/auto-keybit','kb/qwen-3.8-27b','kb/deepseek-v4.1-flash-1214','kb/nemotron-3.5-lightning','kb/sensenova-6.9-flash','kb/muse-ember-1.1','kb/subq-savant-1.5'],
+    models: ['kb/deepseek-v4.1-flash','kb/auto-keybit','kb/qwen-3.8-27b','kb/deepseek-v4.1-flash-1214','kb/nemotron-3.5-lightning','kb/sensenova-6.9-flash','kb/muse-ember-1.1','kb/subq-savant-1.5','kb/GPT-6-ASTRA','kb/glm-5.3-flash'],
     modelLabels: {
       'kb/deepseek-v4.1-flash': '★ coding harian (tool valid)',
       'kb/auto-keybit': 'tugas berat/router (tool valid, lambat)',
@@ -70,6 +70,8 @@ const PROVIDERS = {
       'kb/sensenova-6.9-flash': 'hati-hati: stop_reason end_turn',
       'kb/muse-ember-1.1': 'hati-hati: stop_reason end_turn',
       'kb/subq-savant-1.5': '⚠ hindari tool: input kosong + stream malformed',
+      'kb/GPT-6-ASTRA': 'baru: katalog ada, inferensi 404 per tes 2 Jan 22.32 WIB',
+      'kb/glm-5.3-flash': 'baru: lambat, timeout client 300 dtk',
     },
     note: 'Keybit kompatibel OpenAI & Anthropic. Untuk Claude Code base URL Anthropic-nya https://api.keybit.web.id. Uji tool 1 Jan 2027: deepseek-v4.1-flash, auto-keybit, qwen-3.8-27b stop_reason tool_use valid; subq-savant-1.5 error tool input kosong dan stream malformed, hindari untuk coding. Key maks 3 IP, reset IP lewat bot @Keybitwebid_bot.',
   },
@@ -1105,6 +1107,7 @@ const server = http.createServer(async (req, res) => {
       let fullPrompt = prompt;
       if (attachments && attachments.length)
         fullPrompt += '\n\nLampiran ada di workspace: ' + attachments.join(', ');
+      env.API_TIMEOUT_MS = '300000'; // saran grup Keybit: GLM/Astra lambat, timeout client 300 dtk
       env.CCD_PERMISSION = perm;
       env.CCD_APPROVED_TOOLS = JSON.stringify(approvedTools || []);
       env.CCD_ALWAYS_TOOLS = JSON.stringify(s.alwaysApproved || []);
