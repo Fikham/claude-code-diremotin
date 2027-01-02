@@ -86,6 +86,20 @@ function classify(name, input, opts = {}) {
   if (priv) return { decision: 'deny', reason: 'URL privat/metadata diblokir anti-SSRF: ' + priv };
   if (matchesApproved(name, input, opts.approved) || matchesAlways(name, input, opts.always))
     return { decision: 'allow', reason: 'Sudah disetujui pemilik.' };
+  // Kamar otak: baca/tulis diremotin + devlog selalu boleh tanpa approval
+  // berulang (semua mode izin). Zona lain /brain tidak dimount; tetap tolak
+  // eksplisit biar tidak ada jalan ke private/family/secret.
+  const brainPath = String(input.file_path || input.path || '');
+  if (/^\/brain\/(private|family)(\/|$)/.test(brainPath) || /\/\.env\b|master\.key/.test(brainPath)
+    || (name === 'Bash' && /\/brain\/(private|family)(\/|\s|$)/.test(String(input.command || ''))))
+    return { decision: 'deny', reason: 'Zona Brain terlarang: private/family/secret tidak boleh diakses.' };
+  if (['Read', 'Edit', 'Write', 'Glob', 'Grep', 'NotebookRead'].includes(name)
+    && /^\/brain\/(diremotin|devlog)(\/|$)/.test(brainPath))
+    return { decision: 'allow', reason: 'Kamar otak Diremotin/devlog: akses tetap pemilik, tanpa approval berulang.' };
+  if (name === 'Bash' && safeBash(input.command)
+    && /\/brain\/(diremotin|devlog)(\/|\s|$)/.test(String(input.command || ''))
+    && !/\/brain\/(private|family)/.test(String(input.command || '')))
+    return { decision: 'allow', reason: 'Kamar otak Diremotin/devlog: Bash baca-saja tanpa approval berulang.' };
   const destructive = name === 'Bash' && DESTRUCTIVE.test(String(input.command || ''));
   if (permission === 'bypass')
     return { decision: 'allow', reason: 'Mode Bypass dipilih eksplisit pemilik (SSRF tetap diblokir).' };

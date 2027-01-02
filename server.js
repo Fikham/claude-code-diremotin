@@ -1112,6 +1112,11 @@ const server = http.createServer(async (req, res) => {
       const settings = { hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: hookCmd, timeout: 10 }] }] } };
       const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--verbose',
         '--settings', JSON.stringify(settings)];
+      // Kamar otak di luar cwd workspace: tanpa --add-dir Claude Code native
+      // menolak /brain ("perlu persetujuan pemilik") walau mount + Bypass sehat.
+      // Hanya diremotin + devlog yang dimount; private/family fisik tidak ada.
+      for (const dir of ['/brain/diremotin', '/brain/devlog'])
+        if (fs.existsSync(dir)) args.push('--add-dir', dir);
       if (resumeId) args.push('--resume', resumeId);
       if (db.byok.model) args.push('--model', db.byok.model);
       const permMode = mode === 'plan' ? 'plan'
